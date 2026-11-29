@@ -1,0 +1,135 @@
+"""Unified tool adapter interface."""
+import json
+import logging
+import shutil
+import subprocess
+from dataclasses import dataclass, field
+from typing import Any
+
+logger = logging.getLogger(__name__)
+
+
+class ToolNotInstalledError(Exception):
+    pass
+
+
+class ToolTimeoutError(Exception):
+    pass
+
+
+@dataclass
+class ToolResult:
+    tool_name: str = ""
+    command: str = ""
+    success: bool = False
+    exit_code: int | None = None
+    stdout: str = ""
+    stderr: str = ""
+    parsed: list[dict[str, Any]] = field(default_factory=list)
+    error: str = ""
+    duration_ms: int = 0
+
+
+class BaseToolAdapter:
+    name: str = "base"
+    display_name: str = "Base"
+    category: str = "generic"
+    default_binary: str = ""
+    description: str = ""
+
+    def binary(self, config: dict[str, Any] | None = None) -> str:
+        cfg = config or {}
+        return cfg.get("binary_path") or self.default_binary
+
+    def check_installed(self, config: dict[str, Any] | None = None) -> bool:
+        return shutil.which(self.binary(config)) is not None
+
+    def version_command(self) -> list[str]:
+        return [self.default_binary, "-version"]
+
+    def detect_version(self, config: dict[str, Any] | None = None) -> tuple[bool, str]:
+        binary = self.binary(config)
+        if not shutil.which(binary):
+            return False, ""
+        try:
+            proc = subprocess.run(self.version_command(), capture_output=True, text=True, timeout=15)
+            out = (proc.stdout or proc.stderr or "").strip()
+            return True, out.splitlines()[0] if out else "unknown"
+        except Exception:
+            return True, "unknown"
+
+    def build_command(self, args: dict[str, Any]) -> list[str]:
+        return [self.default_binary]
+
+    def parse(self, stdout: str) -> list[dict[str, Any]]:
+        return []
+
+    def run(self, args: dict[str, Any], config: dict[str, Any] | None = None, timeout: int = 300) -> ToolResult:
+        import time
+
+        binary = self.binary(config)
+        if not shutil.which(binary):
+            return ToolResult(
+                tool_name=self.name, command="", success=False,
+                error=f"工具 {self.display_name} 未安装或不可用（未找到二进制 {binary}）",
+            )
+        cmd = self.build_command(args)
+        if config and config.get("default_args"):
+            extra = [str(a) for a in config["default_args"]]
+            cmd = [cmd[0], *extra, *cmd[1:]]
+        command = " ".join(cmd)
+        logger.info("running tool %s: %s", self.name, command)
+        start = time.monotonic()
+        try:
+            proc = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+            stdout, stderr = proc.stdout or "", proc.stderr or ""
+            exit_code = proc.returncode
+            success = proc.returncode == 0
+        except subprocess.TimeoutExpired:
+            return ToolResult(tool_name=self.name, command=command, success=False,
+                              error=f"工具 {self.display_name} 执行超时（>{timeout}s）",
+                              duration_ms=int((time.monotonic() - start) * 1000))
+        except Exception as exc:  # noqa: BLE001
+            return ToolResult(tool_name=self.name, command=command, success=False,
+                              error=f"工具执行失败: {exc}",
+                              duration_ms=int((time.monotonic() - start) * 1000))
+        parsed: list[dict[str, Any]] = []
+        if success:
+            try:
+                parsed = self.parse(stdout)
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("parse failed for %s: %s", self.name, exc)
+        return ToolResult(
+            tool_name=self.name, command=command, success=success, exit_code=exit_code,
+            stdout=stdout, stderr=stderr, parsed=parsed,
+            error="" if success else (stderr[:500] or f"exit code {exit_code}"),
+            duration_ms=int((time.monotonic() - start) * 1000),
+        )
+
+
+def _load_json_or_lines(stdout: str) -> list[dict[str, Any]]:
+    out = []
+    # Try JSON lines first
+    for line in stdout.splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            obj = json.loads(line)
+            if isinstance(obj, dict):
+                out.append(obj)
+                continue
+        except json.JSONDecodeError:
+            pass
+        out.append({"line": line})
+    # Try whole-output JSON
+    if not out or all("line" in o for o in out):
+        try:
+            obj = json.loads(stdout)
+            if isinstance(obj, list):
+                return [o for o in obj if isinstance(o, dict)]
+            if isinstance(obj, dict):
+                return [obj]
+        except json.JSONDecodeError:
+            pass
+    return out

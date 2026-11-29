@@ -1,0 +1,29 @@
+from typing import Any
+
+from app.scanners.tools.base import BaseToolAdapter
+from app.scanners.tools.registry import register
+
+
+@register
+class AmassAdapter(BaseToolAdapter):
+    name = "amass"
+    display_name = "Amass"
+    category = "discovery"
+    default_binary = "amass"
+    description = "主动/被动子域名枚举"
+
+    def build_command(self, args: dict[str, Any]) -> list[str]:
+        cmd = [self.default_binary, "enum", "-d", str(args["domain"])]
+        if args.get("passive", True):
+            cmd.append("-passive")
+        return cmd
+
+    def parse(self, stdout: str) -> list[dict[str, Any]]:
+        subs = []
+        for l in stdout.splitlines():
+            l = l.strip()
+            if not l or l.startswith(("[", "OWASP", "amass")):
+                continue
+            if l.count(".") >= 1:
+                subs.append({"subdomain": l, "source": "amass"})
+        return subs
