@@ -77,3 +77,30 @@ def update_auth(project_id: int, asset_id: int, auth_id: int, payload: Authoriza
     db.refresh(auth)
     audit.log_audit(db, "authorization.update", "authorization", auth.id, username=user.username, message=f"更新资产授权 status={auth.status}")
     return auth
+
+
+asset_router = APIRouter(prefix="/assets", tags=["资产"])
+
+
+@asset_router.get("/{asset_id}", response_model=AssetOut)
+def get_asset(asset_id: int, db: Session = Depends(get_db), _: User = Depends(get_current_user)):
+    return asset_service.get_asset_or_404(db, asset_id)
+
+
+@asset_router.get("/{asset_id}/authorizations", response_model=list[AuthorizationOut])
+def get_asset_auths(asset_id: int, db: Session = Depends(get_db), _: User = Depends(get_current_user)):
+    asset = asset_service.get_asset_or_404(db, asset_id)
+    return asset_service.list_authorizations(db, asset.project_id, asset_id)
+
+
+@asset_router.post("/{asset_id}/authorizations", response_model=AuthorizationOut)
+def create_asset_auth(asset_id: int, payload: AuthorizationCreate, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    asset = asset_service.get_asset_or_404(db, asset_id)
+    data = payload.model_dump()
+    data.pop("asset_id", None)
+    auth = AssetAuthorization(project_id=asset.project_id, asset_id=asset_id, **data)
+    db.add(auth)
+    db.commit()
+    db.refresh(auth)
+    audit.log_audit(db, "authorization.create", "authorization", auth.id, username=user.username, message=f"新增资产授权 status={auth.status}")
+    return auth

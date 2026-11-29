@@ -6,6 +6,7 @@ from app.api.v1.endpoints import (
     audit,
     auth,
     dashboard,
+    evidence,
     knowledge,
     models,
     oob,
@@ -24,6 +25,7 @@ api_router.include_router(auth.router)
 api_router.include_router(users.router)
 api_router.include_router(projects.router)
 api_router.include_router(assets.router)
+api_router.include_router(assets.asset_router)
 api_router.include_router(tasks.router)
 api_router.include_router(vulnerabilities.router)
 api_router.include_router(tools.router)
@@ -34,5 +36,6 @@ api_router.include_router(knowledge.router)
 api_router.include_router(audit.router)
 api_router.include_router(settings.router)
 api_router.include_router(dashboard.router)
+api_router.include_router(evidence.router)
 api_router.include_router(oob.router)
 api_router.include_router(ws.router)

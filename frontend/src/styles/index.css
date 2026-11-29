@@ -1,0 +1,41 @@
+:root {
+  --bg: #0b1220;
+  --bg-panel: #111a2c;
+  --bg-elevated: #16233a;
+  --border: #1f2d44;
+  --text: #e6edf3;
+  --text-dim: #8b98ad;
+  --accent: #2dd4bf;
+  --accent2: #34d399;
+  --warn: #fb923c;
+  --danger: #f87171;
+}
+
+html, body, #app {
+  height: 100%;
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+}
+
+* { box-sizing: border-box; }
+
+::-webkit-scrollbar { width: 8px; height: 8px; }
+::-webkit-scrollbar-thumb { background: #2a3a55; border-radius: 4px; }
+
+.el-card { background: var(--bg-panel) !important; border-color: var(--border) !important; }
+.el-table { --el-table-bg-color: var(--bg-panel); --el-table-tr-bg-color: var(--bg-panel); --el-table-header-bg-color: #0f172a; }
+.el-dialog { background: var(--bg-panel) !important; }
+
+.page-container { padding: 20px; }
+.page-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 16px; }
+.page-title { font-size: 20px; font-weight: 600; color: var(--text); }
+.toolbar { display: flex; gap: 12px; margin-bottom: 16px; flex-wrap: wrap; align-items: center; }
+.mono { font-family: "SF Mono", "JetBrains Mono", Consolas, monospace; font-size: 13px; }
+.text-dim { color: var(--text-dim); }
+.sev-critical { color: #f87171; font-weight: 700; }
+.sev-high { color: #fb923c; font-weight: 700; }
+.sev-medium { color: #fbbf24; font-weight: 700; }
+.sev-low { color: #a3e635; font-weight: 700; }
+.sev-info { color: #60a5fa; font-weight: 700; }
