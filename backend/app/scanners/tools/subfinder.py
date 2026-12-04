@@ -11,6 +11,7 @@ class SubfinderAdapter(BaseToolAdapter):
     category = "discovery"
     default_binary = "subfinder"
     description = "被动子域名枚举"
+    version_marker = "Current Version"
 
     def build_command(self, args: dict[str, Any]) -> list[str]:
         cmd = [self.default_binary, "-d", str(args["domain"])]

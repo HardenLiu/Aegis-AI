@@ -20,3 +20,20 @@ class ToolConfig(Base, TimestampMixin):
     default_args: Mapped[Any] = mapped_column(JSON, default=list, nullable=False)
     extra_config: Mapped[Any] = mapped_column(JSON, default=dict, nullable=False)
     description: Mapped[str] = mapped_column(Text, default="", nullable=False)
+
+    @property
+    def detection_state(self) -> str:
+        """Last detection outcome: installed / missing / unavailable / unknown."""
+        meta = (self.extra_config or {}).get("detection") or {}
+        return str(meta.get("state") or "unknown")
+
+    @property
+    def detection_error(self) -> str:
+        meta = (self.extra_config or {}).get("detection") or {}
+        return str(meta.get("error") or "")
+
+    @property
+    def detection_warnings(self) -> list[str]:
+        """Installed-but-degraded conditions (e.g. nuclei without templates)."""
+        meta = (self.extra_config or {}).get("detection") or {}
+        return [str(w) for w in (meta.get("warnings") or [])]

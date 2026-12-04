@@ -1,12 +1,15 @@
 """Unified tool adapter interface."""
 import json
 import logging
+import re
 import shutil
 import subprocess
 from dataclasses import dataclass, field
 from typing import Any
 
 logger = logging.getLogger(__name__)
+
+_VERSION_RE = re.compile(r"\d+\.\d+")
 
 
 class ToolNotInstalledError(Exception):
@@ -37,6 +40,12 @@ class BaseToolAdapter:
     default_binary: str = ""
     description: str = ""
     version_args: tuple[str, ...] = ("-version",)
+    # Product name expected in version output. Guards against an unrelated
+    # program occupying the same command name (e.g. the Python ``httpx`` client
+    # console script shadowing the ProjectDiscovery httpx scanner). Tools whose
+    # banner is just a bare version string leave this empty and are validated
+    # by requiring a version-like number instead.
+    version_marker: str = ""
 
     def binary(self, config: dict[str, Any] | None = None) -> str:
         cfg = config or {}
@@ -56,20 +65,46 @@ class BaseToolAdapter:
         return command
 
     def detect_version(self, config: dict[str, Any] | None = None) -> tuple[bool, str]:
+        """Return ``(installed, version)``.
+
+        A binary on PATH is not proof of a working scanner: it may exit non-zero
+        or be a different program entirely, so the version command must succeed
+        and (when ``version_marker`` is set) mention the expected product.
+        """
         binary = self.binary(config)
         if not shutil.which(binary):
             return False, ""
+        command = self.version_command()
+        command[0] = binary
         try:
-            command = self.version_command()
-            command[0] = binary
             proc = subprocess.run(command, capture_output=True, text=True, timeout=15)
-            out = (proc.stdout or proc.stderr).strip()
-            return True, out.splitlines()[0][:512] if out else "unknown"
-        except Exception:
-            return True, "unknown"
+        except Exception:  # noqa: BLE001
+            return False, ""
+        out = ((proc.stdout or "") + "\n" + (proc.stderr or "")).strip()
+        if proc.returncode != 0:
+            logger.warning("tool %s version check exited %s: %s", self.name, proc.returncode, out[:200])
+            return False, out[:200]
+        if self.version_marker:
+            if self.version_marker.lower() not in out.lower():
+                logger.warning("tool %s binary %s is not %s: %s",
+                               self.name, binary, self.display_name, out[:200])
+                return False, out[:200]
+        elif not _VERSION_RE.search(out):
+            logger.warning("tool %s version output has no version number: %s", self.name, out[:200])
+            return False, out[:200]
+        return True, out.splitlines()[0][:512] if out else "unknown"
 
     def build_command(self, args: dict[str, Any]) -> list[str]:
         return [self.default_binary]
+
+    def environment_warnings(self, config: dict[str, Any] | None = None) -> list[str]:
+        """Extra checks that a runnable binary alone does not guarantee.
+
+        A tool can be installed yet unable to produce results (missing nuclei
+        templates, no raw-socket capability for a SYN port scan). Those must be
+        reported, otherwise an empty scan looks like "no vulnerabilities".
+        """
+        return []
 
     def parse(self, stdout: str) -> list[dict[str, Any]]:
         return []

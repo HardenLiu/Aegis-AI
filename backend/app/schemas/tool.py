@@ -25,3 +25,6 @@ class ToolConfigOut(BaseModel):
     default_args: list[Any]
     extra_config: dict[str, Any]
     description: str
+    detection_state: str
+    detection_error: str
+    detection_warnings: list[str]

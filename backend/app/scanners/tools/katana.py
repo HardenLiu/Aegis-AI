@@ -12,6 +12,7 @@ class KatanaAdapter(BaseToolAdapter):
     category = "crawl"
     default_binary = "katana"
     description = "页面与 API 爬取"
+    version_marker = "Current version"
 
     def build_command(self, args: dict[str, Any]) -> list[str]:
         cmd = [self.default_binary, "-u", str(args["target"])]

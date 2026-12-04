@@ -11,6 +11,9 @@ class AmassAdapter(BaseToolAdapter):
     category = "discovery"
     default_binary = "amass"
     description = "主动/被动子域名枚举"
+    version_args = ("-version",)
+    # amass -version prints a bare version string ("v5.1.3") on stderr, so it is
+    # validated by the generic version-number check instead of a product marker.
 
     def build_command(self, args: dict[str, Any]) -> list[str]:
         cmd = [self.default_binary, "enum", "-d", str(args["domain"]), "-nocolor"]

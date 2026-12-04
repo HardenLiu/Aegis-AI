@@ -12,6 +12,7 @@ class DNSxAdapter(BaseToolAdapter):
     category = "dns"
     default_binary = "dnsx"
     description = "DNS 解析与记录查询"
+    version_marker = "Current Version"
 
     def build_command(self, args: dict[str, Any]) -> list[str]:
         cmd = [self.default_binary, "-silent", "-json"]

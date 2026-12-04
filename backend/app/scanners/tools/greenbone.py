@@ -12,9 +12,18 @@ class GreenboneAdapter(BaseToolAdapter):
     category = "vulnerability"
     default_binary = "gvm-cli"
     description = "Greenbone/GVM 漏洞扫描（通过 gvm-cli）"
+    version_args = ("--version",)
+    version_marker = "gvm-cli"
 
     def check_installed(self, config: dict[str, Any] | None = None) -> bool:
         return shutil.which("gvm-cli") is not None or shutil.which("gvm-script") is not None
+
+    def detect_version(self, config: dict[str, Any] | None = None) -> tuple[bool, str]:
+        # gvm-cli aborts when run as root, which is the normal case inside the
+        # worker container, so presence of the entry point is the only signal.
+        if not self.check_installed(config):
+            return False, ""
+        return True, "gvm-tools (客户端；服务端需单独部署)"
 
     def build_command(self, args: dict[str, Any]) -> list[str]:
         cmd = [self.default_binary]

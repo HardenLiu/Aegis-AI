@@ -12,6 +12,7 @@ class HttpxToolAdapter(BaseToolAdapter):
     category = "http"
     default_binary = "httpx"
     description = "HTTP 探测与指纹"
+    version_marker = "Current Version"
 
     def build_command(self, args: dict[str, Any]) -> list[str]:
         cmd = [self.default_binary, "-u", str(args["target"]), "-silent"]

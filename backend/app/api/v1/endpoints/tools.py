@@ -1,4 +1,5 @@
 import logging
+from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import select
@@ -17,25 +18,64 @@ router = APIRouter(prefix="/tools", tags=["扫描工具"])
 logger = logging.getLogger(__name__)
 
 
-def _detect_tool_version(name: str, config: dict | None = None) -> tuple[bool, str]:
-    """Detect tool availability in the scanner worker, not the API process.
+def _detect_in_worker(name: str, config: dict | None = None) -> dict:
+    """Detect a tool inside the scanner worker container.
 
-    Scanner binaries live in the worker image, so a local ``shutil.which`` check
-    in the web process would always report them as missing. Detection is
-    dispatched to Celery and falls back to a local check only when the broker
-    is unavailable (e.g. in-process thread execution without Redis).
+    Result: ``{"state", "installed", "version", "source", "error"}`` where
+    ``state`` is one of:
+
+    * ``installed``   – the worker ran the binary and it reported its version.
+    * ``missing``     – the worker ran and the binary really is absent/broken.
+    * ``unavailable`` – the worker could not be reached, so nothing is known.
+
+    The API container does not ship the scanning binaries, and it *does* carry
+    a Python ``httpx`` console script that would masquerade as the scanner if
+    detection fell back to a local check. So detection never falls back and
+    never guesses: an unreachable worker must stay distinguishable from a
+    genuinely missing tool, otherwise a transient outage permanently marks
+    every tool as "not installed" in the UI.
     """
     try:
         from app.workers.celery_app import detect_tool_task
 
-        result = detect_tool_task.delay(name, config).get(timeout=30)
-        return bool(result.get("installed")), str(result.get("version", ""))
-    except Exception:  # noqa: BLE001
-        logger.warning("worker detection failed for %s, falling back to local check", name, exc_info=True)
-        adapter_cls = get_adapter(name)
-        if not adapter_cls:
-            return False, ""
-        return adapter_cls().detect_version(config)
+        result = detect_tool_task.apply_async((name, config), retry=False).get(timeout=20)
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("worker tool detection failed for %s: %s", name, exc)
+        return {
+            "state": "unavailable",
+            "installed": False,
+            "version": "",
+            "source": "unavailable",
+            "error": f"无法连接扫描 Worker（Celery/Redis）：{exc}",
+        }
+    installed = bool(result.get("installed"))
+    error = str(result.get("error") or "")
+    return {
+        "state": "installed" if installed else "missing",
+        "installed": installed,
+        "version": str(result.get("version") or ""),
+        "source": "worker",
+        "warnings": list(result.get("warnings") or []),
+        "error": "" if installed else (error or "Worker 中未找到该工具二进制"),
+    }
+
+
+def _apply_detection(cfg: ToolConfig, result: dict) -> None:
+    # Only authoritative answers from the worker may overwrite the installed
+    # flag; an unreachable worker keeps the last known state so the UI does not
+    # flip to "not installed" because of a temporary outage.
+    if result["state"] != "unavailable":
+        cfg.installed = result["installed"]
+        cfg.version = result["version"] if result["installed"] else ""
+    extra = dict(cfg.extra_config or {})
+    extra["detection"] = {
+        "state": result["state"],
+        "source": result["source"],
+        "error": result["error"],
+        "warnings": list(result.get("warnings") or []),
+        "at": datetime.now(timezone.utc).isoformat(),
+    }
+    cfg.extra_config = extra
 
 
 def _sync_tool_configs(db: Session) -> None:
@@ -61,11 +101,18 @@ def detect_all_tools(db: Session = Depends(get_db), _: User = Depends(get_curren
     results = []
     configs = list(db.scalars(select(ToolConfig).order_by(ToolConfig.name)).all())
     for cfg in configs:
-        installed, version = _detect_tool_version(cfg.name, cfg.extra_config)
-        cfg.installed = installed
-        cfg.version = version
-        results.append({"name": cfg.name, "installed": installed, "version": version})
+        result = _detect_in_worker(cfg.name, cfg.extra_config)
+        _apply_detection(cfg, result)
+        results.append({"name": cfg.name, **result})
     db.commit()
+
+    unavailable = [r["name"] for r in results if r["state"] == "unavailable"]
+    if unavailable and len(unavailable) == len(results):
+        # Every probe failed the same way: the worker is down, not the tools.
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=f"无法连接扫描 Worker，工具状态保持不变（未做任何降级推断）：{results[0]['error']}",
+        )
     return results
 
 
@@ -74,12 +121,13 @@ def detect_tool(name: str, db: Session = Depends(get_db), _: User = Depends(get_
     if not get_adapter(name):
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="工具适配器不存在")
     cfg = db.scalar(select(ToolConfig).where(ToolConfig.name == name))
-    installed, version = _detect_tool_version(name, cfg.extra_config if cfg else None)
+    result = _detect_in_worker(name, cfg.extra_config if cfg else None)
     if cfg:
-        cfg.installed = installed
-        cfg.version = version
+        _apply_detection(cfg, result)
         db.commit()
-    return {"name": name, "installed": installed, "version": version}
+    if result["state"] == "unavailable":
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=result["error"])
+    return {"name": name, **result}
 
 
 @router.patch("/{name}", response_model=ToolConfigOut)

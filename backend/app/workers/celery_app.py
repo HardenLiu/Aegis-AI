@@ -18,6 +18,22 @@ celery_app.conf.update(
     enable_utc=True,
     task_track_started=True,
     task_acks_late=True,
+    # Fail fast when Redis is down. The defaults retry the connection 20 times
+    # with a one-second sleep, which turns a single "detect all tools" click
+    # into a multi-minute hang while the API waits on `.get()`.
+    broker_transport_options={
+        "socket_connect_timeout": 3,
+        "socket_timeout": 3,
+        "retry_on_timeout": False,
+        "max_retries": 1,
+    },
+    result_backend_transport_options={
+        "socket_connect_timeout": 3,
+        "socket_timeout": 3,
+        "retry_policy": {"max_retries": 1},
+    },
+    redis_socket_connect_timeout=3,
+    redis_socket_timeout=3,
 )
 
 
@@ -42,5 +58,7 @@ def detect_tool_task(self, name: str, config: dict | None = None) -> dict:
     adapter_cls = get_adapter(name)
     if not adapter_cls:
         return {"name": name, "installed": False, "version": "", "error": "unknown adapter"}
-    installed, version = adapter_cls().detect_version(config)
-    return {"name": name, "installed": installed, "version": version}
+    adapter = adapter_cls()
+    installed, version = adapter.detect_version(config)
+    warnings = adapter.environment_warnings(config) if installed else []
+    return {"name": name, "installed": installed, "version": version, "warnings": warnings}

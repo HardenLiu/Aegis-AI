@@ -1,6 +1,6 @@
 FROM python:3.12-slim
 
-ENV PYTHONUNBUFFERED=1 PIP_NO_CACHE_DIR=1 GOPATH=/go GOTOOLCHAIN=auto PATH="/usr/local/go/bin:/go/bin:/usr/games:${PATH}"
+ENV PYTHONUNBUFFERED=1 PIP_NO_CACHE_DIR=1 GOPATH=/go GOTOOLCHAIN=auto PATH="/opt/aegis/bin:/usr/local/go/bin:/go/bin:/usr/games:${PATH}"
 
 ARG GO_VERSION=1.27.4
 ARG SUBFINDER_VERSION=v2.17.0
@@ -22,7 +22,8 @@ RUN curl -fsSLo /tmp/whatweb.tar.gz "https://github.com/urbanadventurer/WhatWeb/
     && mkdir -p /opt/whatweb \
     && tar -xzf /tmp/whatweb.tar.gz --strip-components=1 -C /opt/whatweb \
     && cd /opt/whatweb \
-    && bundle install --without mongo rchardet test \
+    && bundle config set --local without 'mongo test development' \
+    && bundle install \
     && ln -s /opt/whatweb/whatweb /usr/local/bin/whatweb \
     && rm /tmp/whatweb.tar.gz
 
@@ -37,10 +38,19 @@ RUN go install github.com/projectdiscovery/subfinder/v2/cmd/subfinder@${SUBFINDE
     && go install github.com/projectdiscovery/httpx/cmd/httpx@${HTTPX_VERSION} \
     && go install github.com/projectdiscovery/katana/cmd/katana@${KATANA_VERSION} \
     && go install github.com/projectdiscovery/nuclei/v3/cmd/nuclei@${NUCLEI_VERSION} \
-    && install -m 0755 /go/bin/* /usr/local/bin/ \
+    && mkdir -p /opt/aegis/bin \
+    && install -m 0755 /go/bin/* /opt/aegis/bin/ \
     && rm -rf /go/pkg/mod /go/pkg/sumdb
 
-RUN setcap cap_net_raw+ep /usr/local/bin/naabu \
+# /opt/aegis/bin precedes site-packages console scripts on PATH: the Python
+# httpx dependency also installs an `httpx` entry point that must not shadow
+# the ProjectDiscovery scanner, so binaries are staged outside /usr/local/bin.
+# Templates are fetched here so an empty nuclei run is not mistaken for "no
+# vulnerabilities"; the download is best-effort because an offline build must
+# still produce a working worker, and the runtime self-check reports the gap.
+RUN setcap cap_net_raw+ep /opt/aegis/bin/naabu \
+    && mkdir -p /root/nuclei-templates \
+    && (/opt/aegis/bin/nuclei -update-templates -duc || echo "WARN: nuclei templates not downloaded; run nuclei -update-templates in the container") \
     && pip install --no-cache-dir "gvm-tools==${GVM_TOOLS_VERSION}"
 
 WORKDIR /app
@@ -49,5 +59,28 @@ COPY backend/requirements.txt /app/requirements.txt
 RUN pip install --no-cache-dir -r requirements.txt
 
 COPY backend /app
+
+# Verify with the same adapter code the worker uses at runtime, not just with
+# `command -v`: a binary that exists but is the wrong program (the Python httpx
+# console script) or exits non-zero must fail the build instead of shipping a
+# worker that silently reports every tool as missing.
+RUN set -eux; \
+    PYTHONPATH=/app python - <<'PY'
+import sys
+from app.scanners.tools import all_adapters, load_tools
+
+load_tools()
+failed = []
+for cls in all_adapters():
+    adapter = cls()
+    if adapter.name in {"zap", "greenbone"}:
+        continue  # ZAP is a sidecar; gvm-cli refuses to run as root
+    installed, version = adapter.detect_version()
+    print(f"{adapter.name:12s} installed={installed} version={version[:60]}")
+    if not installed:
+        failed.append(adapter.name)
+if failed:
+    sys.exit(f"tool self-check failed: {failed}")
+PY
 
 CMD ["celery", "-A", "app.workers.celery_app:celery_app", "worker", "--loglevel=info", "--concurrency=2"]

@@ -14,6 +14,7 @@ class WhatWebAdapter(BaseToolAdapter):
     description = "Web 指纹识别"
 
     version_args = ("--version",)
+    version_marker = "WhatWeb version"
 
     def build_command(self, args: dict[str, Any]) -> list[str]:
         cmd = [self.default_binary, str(args["target"])]
