@@ -1,4 +1,8 @@
-FROM python:3.12-slim
+# Pinned to the Debian 13 (trixie) flavour on purpose. The bare
+# `python:3.12-slim` tag moved from bookworm to trixie, and package names
+# differ between them (dnsutils -> bind9-dnsutils, libpcap0.8 ->
+# libpcap0.8t64), so an unpinned tag makes the build silently rot.
+FROM python:3.12-slim-trixie
 
 ENV PYTHONUNBUFFERED=1 PIP_NO_CACHE_DIR=1 GOPATH=/go GOTOOLCHAIN=auto PATH="/opt/aegis/bin:/usr/local/go/bin:/go/bin:/usr/games:${PATH}"
 
@@ -13,9 +17,13 @@ ARG NUCLEI_VERSION=v3.11.1
 ARG GVM_TOOLS_VERSION=26.1.2
 ARG WHATWEB_VERSION=v0.6.3
 
+# Java is deliberately absent: ZAP runs in its own sidecar image and nothing
+# in the worker invokes a JVM. openjdk-17 does not exist on trixie at all.
+# `libpcap0.8-dev` pulls libpcap0.8t64 transitively; naming the runtime lib
+# explicitly breaks on trixie's time64 rename.
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    ca-certificates curl dnsutils unzip build-essential libpcap0.8 libpcap0.8-dev \
-    ruby ruby-bundler ruby-dev openjdk-17-jre-headless libcap2-bin \
+    ca-certificates curl bind9-dnsutils unzip build-essential libpcap0.8-dev \
+    ruby ruby-bundler ruby-dev libcap2-bin \
     && rm -rf /var/lib/apt/lists/*
 
 RUN curl -fsSLo /tmp/whatweb.tar.gz "https://github.com/urbanadventurer/WhatWeb/archive/refs/tags/${WHATWEB_VERSION}.tar.gz" \
@@ -48,7 +56,12 @@ RUN go install github.com/projectdiscovery/subfinder/v2/cmd/subfinder@${SUBFINDE
 # Templates are fetched here so an empty nuclei run is not mistaken for "no
 # vulnerabilities"; the download is best-effort because an offline build must
 # still produce a working worker, and the runtime self-check reports the gap.
-RUN setcap cap_net_raw+ep /opt/aegis/bin/naabu \
+# The worker runs as root, which already holds NET_RAW, so setcap only matters
+# if someone later drops privileges. It is therefore best-effort: failing the
+# whole build because the builder cannot write security.capability xattrs
+# (some Docker Desktop / WSL2 setups) would be worse than the missing bit.
+RUN (setcap cap_net_raw+ep /opt/aegis/bin/naabu \
+        || echo "WARN: setcap failed; naabu needs root or cap_net_raw at runtime") \
     && mkdir -p /root/nuclei-templates \
     && (/opt/aegis/bin/nuclei -update-templates -duc || echo "WARN: nuclei templates not downloaded; run nuclei -update-templates in the container") \
     && pip install --no-cache-dir "gvm-tools==${GVM_TOOLS_VERSION}"
@@ -59,28 +72,12 @@ COPY backend/requirements.txt /app/requirements.txt
 RUN pip install --no-cache-dir -r requirements.txt
 
 COPY backend /app
+COPY scripts/verify_tools.py /app/scripts/verify_tools.py
 
 # Verify with the same adapter code the worker uses at runtime, not just with
-# `command -v`: a binary that exists but is the wrong program (the Python httpx
-# console script) or exits non-zero must fail the build instead of shipping a
-# worker that silently reports every tool as missing.
-RUN set -eux; \
-    PYTHONPATH=/app python - <<'PY'
-import sys
-from app.scanners.tools import all_adapters, load_tools
-
-load_tools()
-failed = []
-for cls in all_adapters():
-    adapter = cls()
-    if adapter.name in {"zap", "greenbone"}:
-        continue  # ZAP is a sidecar; gvm-cli refuses to run as root
-    installed, version = adapter.detect_version()
-    print(f"{adapter.name:12s} installed={installed} version={version[:60]}")
-    if not installed:
-        failed.append(adapter.name)
-if failed:
-    sys.exit(f"tool self-check failed: {failed}")
-PY
+# `command -v`. Kept as a real file because BuildKit heredoc syntax is not
+# enabled here; an inline `RUN ... <<'PY'` would be parsed as Dockerfile
+# instructions and fail the build.
+RUN PYTHONPATH=/app python /app/scripts/verify_tools.py
 
 CMD ["celery", "-A", "app.workers.celery_app:celery_app", "worker", "--loglevel=info", "--concurrency=2"]

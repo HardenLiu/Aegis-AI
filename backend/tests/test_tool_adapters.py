@@ -1,4 +1,4 @@
-from app.scanners.tools.registry import all_adapters, load_tools
+from app.scanners.tools.registry import all_adapters, get_adapter, load_tools
 
 
 def test_all_external_tool_adapters_register():
@@ -110,6 +110,31 @@ def test_service_adapters_do_not_claim_install_without_a_reachable_service(monke
     adapter = get_adapter("zap")()
     assert adapter.detect_version() == (False, "")
     assert adapter.check_installed() is False
+
+
+def test_multiline_logo_banner_yields_the_version_line(tmp_path):
+    """ProjectDiscovery tools print an ASCII logo before the version line.
+
+    Returning the first line makes the UI show logo art instead of a version.
+    """
+    load_tools()
+    out = "   __    __  __       _  __\n  / /_  / /_/ /_____ | |/ /\n[INF] Current Version: v1.13.0\n"
+    fake = _stub_binary(tmp_path, "httpx-with-logo", f"cat <<'BANNER'\n{out}BANNER\n")
+    installed, version = get_adapter("httpx")().detect_version({"binary_path": fake})
+
+    assert installed is True
+    assert version == "[INF] Current Version: v1.13.0"
+
+
+def test_amass_reports_version_without_marker(tmp_path):
+    """amass v5 prints a bare `v5.1.3`; there is no product-name marker."""
+    load_tools()
+    fake = _stub_binary(tmp_path, "amass", 'echo "v5.1.3"\n')
+
+    installed, version = get_adapter("amass")().detect_version({"binary_path": fake})
+
+    assert installed is True
+    assert version == "v5.1.3"
 
 
 def test_marker_tools_reject_a_hijacked_command_name(tmp_path):

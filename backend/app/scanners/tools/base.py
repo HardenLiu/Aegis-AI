@@ -92,6 +92,11 @@ class BaseToolAdapter:
         elif not _VERSION_RE.search(out):
             logger.warning("tool %s version output has no version number: %s", self.name, out[:200])
             return False, out[:200]
+        # ProjectDiscovery tools print a multi-line ASCII logo before the
+        # version line, so the first line is unusable as a version string.
+        for line in out.splitlines():
+            if _VERSION_RE.search(line):
+                return True, line.strip()[:512]
         return True, out.splitlines()[0][:512] if out else "unknown"
 
     def build_command(self, args: dict[str, Any]) -> list[str]:
