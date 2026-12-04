@@ -13,12 +13,15 @@ class WhatWebAdapter(BaseToolAdapter):
     default_binary = "whatweb"
     description = "Web 指纹识别"
 
+    version_args = ("--version",)
+
     def build_command(self, args: dict[str, Any]) -> list[str]:
         cmd = [self.default_binary, str(args["target"])]
         if args.get("json", True):
             cmd += ["--log-json", "/dev/stdout"]
-        if args.get("aggression", 1):
-            cmd += ["-a", str(args["aggression"])]
+        aggression = args.get("aggression", 1)
+        if aggression:
+            cmd += ["-a", str(aggression)]
         return cmd
 
     def parse(self, stdout: str) -> list[dict[str, Any]]:

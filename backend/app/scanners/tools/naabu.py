@@ -12,6 +12,7 @@ class NaabuAdapter(BaseToolAdapter):
     category = "port-scan"
     default_binary = "naabu"
     description = "快速端口扫描"
+    version_args = ("-version",)
 
     def build_command(self, args: dict[str, Any]) -> list[str]:
         cmd = [self.default_binary, "-host", str(args["host"]), "-silent"]

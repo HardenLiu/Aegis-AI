@@ -36,6 +36,7 @@ class BaseToolAdapter:
     category: str = "generic"
     default_binary: str = ""
     description: str = ""
+    version_args: tuple[str, ...] = ("-version",)
 
     def binary(self, config: dict[str, Any] | None = None) -> str:
         cfg = config or {}
@@ -45,16 +46,25 @@ class BaseToolAdapter:
         return shutil.which(self.binary(config)) is not None
 
     def version_command(self) -> list[str]:
-        return [self.default_binary, "-version"]
+        return [self.default_binary, *self.version_args]
+
+    def run_command(self, args: dict[str, Any], config: dict[str, Any] | None = None) -> list[str]:
+        binary = self.binary(config)
+        command = self.build_command(args)
+        if command:
+            command[0] = binary
+        return command
 
     def detect_version(self, config: dict[str, Any] | None = None) -> tuple[bool, str]:
         binary = self.binary(config)
         if not shutil.which(binary):
             return False, ""
         try:
-            proc = subprocess.run(self.version_command(), capture_output=True, text=True, timeout=15)
-            out = (proc.stdout or proc.stderr or "").strip()
-            return True, out.splitlines()[0] if out else "unknown"
+            command = self.version_command()
+            command[0] = binary
+            proc = subprocess.run(command, capture_output=True, text=True, timeout=15)
+            out = (proc.stdout or proc.stderr).strip()
+            return True, out.splitlines()[0][:512] if out else "unknown"
         except Exception:
             return True, "unknown"
 
@@ -73,7 +83,7 @@ class BaseToolAdapter:
                 tool_name=self.name, command="", success=False,
                 error=f"工具 {self.display_name} 未安装或不可用（未找到二进制 {binary}）",
             )
-        cmd = self.build_command(args)
+        cmd = self.run_command(args, config)
         if config and config.get("default_args"):
             extra = [str(a) for a in config["default_args"]]
             cmd = [cmd[0], *extra, *cmd[1:]]

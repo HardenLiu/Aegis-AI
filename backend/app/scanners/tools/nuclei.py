@@ -12,6 +12,7 @@ class NucleiAdapter(BaseToolAdapter):
     category = "vulnerability"
     default_binary = "nuclei"
     description = "模板化漏洞扫描"
+    version_args = ("-version",)
 
     def build_command(self, args: dict[str, Any]) -> list[str]:
         cmd = [self.default_binary, "-u", str(args["target"]), "-silent", "-jsonl"]

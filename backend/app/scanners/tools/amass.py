@@ -13,9 +13,9 @@ class AmassAdapter(BaseToolAdapter):
     description = "主动/被动子域名枚举"
 
     def build_command(self, args: dict[str, Any]) -> list[str]:
-        cmd = [self.default_binary, "enum", "-d", str(args["domain"])]
-        if args.get("passive", True):
-            cmd.append("-passive")
+        cmd = [self.default_binary, "enum", "-d", str(args["domain"]), "-nocolor"]
+        if not args.get("passive", True):
+            cmd.append("-active")
         return cmd
 
     def parse(self, stdout: str) -> list[dict[str, Any]]:

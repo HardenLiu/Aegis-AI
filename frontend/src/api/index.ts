@@ -52,6 +52,7 @@ export const vulnApi = {
 export const toolApi = {
   list: () => client.get("/tools"),
   detect: (name: string) => client.post(`/tools/${name}/detect`),
+  detectAll: () => client.post("/tools/detect-all"),
   update: (name: string, data: any) => client.patch(`/tools/${name}`, data)
 };
 

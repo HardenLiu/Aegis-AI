@@ -1,6 +1,9 @@
 <template>
   <div class="page-container">
-    <div class="page-header"><span class="page-title">扫描工具配置</span></div>
+    <div class="page-header">
+      <span class="page-title">扫描工具配置</span>
+      <el-button type="primary" size="small" :loading="detectingAll" @click="detectAll">全部检测</el-button>
+    </div>
     <el-table :data="items" v-loading="loading" empty-text="暂无工具">
       <el-table-column prop="name" label="工具" width="140" />
       <el-table-column prop="category" label="分类" width="120" />
@@ -33,6 +36,7 @@ import { toolApi } from "@/api";
 
 const items = ref<any[]>([]);
 const loading = ref(false);
+const detectingAll = ref(false);
 const dialog = ref(false);
 const form = reactive<any>({ name: "", binary_path: "", enabled: true, description: "" });
 
@@ -46,6 +50,15 @@ async function detect(r: any) {
   else ElMessage.warning("未安装（工具不可用，扫描将使用内置实现或明确报告缺失）");
   load();
 }
+async function detectAll() {
+  detectingAll.value = true;
+  try {
+    const res = await toolApi.detectAll();
+    const installed = res.data.filter((x: any) => x.installed).length;
+    ElMessage.success(`检测完成：${installed}/${res.data.length} 个工具可用`);
+    load();
+  } finally { detectingAll.value = false; }
+}
 function edit(r: any) { Object.assign(form, { name: r.name, binary_path: r.binary_path, enabled: r.enabled, description: r.description }); dialog.value = true; }
 async function submit() {
   await toolApi.update(form.name, { binary_path: form.binary_path, enabled: form.enabled, description: form.description });
@@ -53,5 +66,9 @@ async function submit() {
   dialog.value = false;
   load();
 }
-onMounted(load);
+onMounted(async () => {
+  await load();
+  // 首次进入且从未检测过时，自动在 Worker 环境触发一次全量检测。
+  if (items.value.length && !items.value.some((x) => x.installed)) await detectAll();
+});
 </script>
