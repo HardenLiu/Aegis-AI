@@ -112,8 +112,9 @@ def analyze_vulnerability(db: Session, vulnerability: Vulnerability) -> dict[str
             if k not in (EvidenceKind.HTTP_REQUEST, EvidenceKind.HTTP_RESPONSE, EvidenceKind.HTTP_EXCHANGE):
                 missing.append(k)
 
-    all_probes_failed = bool(evidences) and not supporting and not contradicting and all(
-        _outcome_of(ev) in _FAILED_OUTCOMES for ev in evidences if ev.evidence_class == EvidenceClass.RAW
+    raw_evidences = [ev for ev in evidences if ev.evidence_class == EvidenceClass.RAW]
+    all_probes_failed = bool(raw_evidences) and not supporting and not contradicting and all(
+        _outcome_of(ev) in _FAILED_OUTCOMES for ev in raw_evidences
     )
 
     return {
