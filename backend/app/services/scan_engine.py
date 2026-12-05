@@ -114,6 +114,10 @@ def run_scan(scan_task_id: int) -> dict[str, Any]:
         _update_progress(db, task, 92, "verification")
         _verify_findings(db, task)
 
+        # ---------------- Stage 4b: Evidence gate ----------------
+        _update_progress(db, task, 94, "evidence-gate")
+        _gate_findings(db, task)
+
         # ---------------- Stage 5: Report ----------------
         _update_progress(db, task, 96, "report")
         report_id = _generate_report(db, task)
@@ -306,6 +310,16 @@ def _verify_findings(db: Session, task: ScanTask) -> None:
             verify_vulnerability(db, v, recheck=False)
         except Exception as exc:  # noqa: BLE001
             logger.warning("verify failed for %s: %s", v.id, exc)
+
+
+def _gate_findings(db: Session, task: ScanTask) -> None:
+    from app.evidence.gate import gate_vulnerability
+
+    for v in db.scalars(select(Vulnerability).where(Vulnerability.scan_task_id == task.id)).all():
+        try:
+            gate_vulnerability(db, v)
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("evidence gate failed for %s: %s", v.id, exc)
 
 
 def _generate_report(db: Session, task: ScanTask) -> int | None:
