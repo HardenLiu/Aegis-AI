@@ -6,7 +6,7 @@ from typing import Any
 from sqlalchemy.orm import Session
 
 from app.evidence.integrity import compute_all_hashes, verify_hashes
-from app.models.enums import EvidenceKind
+from app.models.enums import EvidenceClass, EvidenceKind
 from app.models.vulnerability import Evidence
 
 logger = logging.getLogger(__name__)
@@ -133,6 +133,15 @@ def record_from_transaction(
     parameter: str = "",
 ) -> Evidence:
     data = tx.to_evidence()
+    outcome = data.get("outcome")
+    observation = {
+        "outcome": outcome,
+        "redirect_chain": data.get("redirect_chain", []),
+        "facts": [f"outcome={outcome}"],
+        "limitations": [] if outcome == "response_received" else [f"未收到完整响应（{outcome}）"],
+    }
+    # A complete request+response exchange is stronger than a failed attempt.
+    level = "E2" if outcome == "response_received" else "E1"
     return record_evidence(
         db,
         vulnerability_id=vulnerability_id,
@@ -144,7 +153,10 @@ def record_from_transaction(
         parameter=parameter,
         request_data=data["request"],
         response_data=data["response"],
-        raw_data={"elapsed_ms": data.get("elapsed_ms")},
+        raw_data={"elapsed_ms": data.get("elapsed_ms"), "outcome": outcome},
+        observation=observation,
+        evidence_level=level,
+        evidence_class=EvidenceClass.RAW,
     )
 
 

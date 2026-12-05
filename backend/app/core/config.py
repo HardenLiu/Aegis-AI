@@ -31,6 +31,11 @@ class Settings(BaseSettings):
     SCANNER_RATE_LIMIT_RPS: float = 5.0
     TOOLS_DIR: str = "/opt/aegis/tools"
 
+    # V1.1: evidence body capture ceiling. Full bodies are stored up to this many
+    # chars; anything larger is truncated and flagged with an explicit marker
+    # (never silently dropped).
+    EVIDENCE_MAX_BODY_CHARS: int = 1_000_000
+
     OOB_CALLBACK_BASE_URL: Optional[str] = None
 
     FIRST_ADMIN_USERNAME: str = "admin"
