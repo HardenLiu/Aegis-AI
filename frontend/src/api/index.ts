@@ -45,6 +45,7 @@ export const vulnApi = {
   get: (id: number) => client.get(`/vulnerabilities/${id}`),
   update: (id: number, data: any) => client.patch(`/vulnerabilities/${id}`, data),
   evidence: (id: number) => client.get(`/vulnerabilities/${id}/evidence`),
+  reviews: (id: number) => client.get(`/vulnerabilities/${id}/reviews`),
   verifications: (id: number) => client.get(`/vulnerabilities/${id}/verifications`),
   verify: (id: number) => client.post(`/vulnerabilities/${id}/verify`)
 };
@@ -86,7 +87,8 @@ export const knowledgeApi = {
 };
 
 export const evidenceApi = {
-  list: (params: any) => client.get("/evidence", { params })
+  list: (params: any) => client.get("/evidence", { params }),
+  get: (id: number) => client.get(`/evidence/${id}`)
 };
 
 export const auditApi = {

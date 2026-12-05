@@ -19,3 +19,16 @@ export function pct(v?: number) {
   if (v == null) return "-";
   return `${(v * 100).toFixed(0)}%`;
 }
+
+export const gateStatusLabel: Record<string, string> = {
+  confirmed: "已确认", likely: "疑似", inconclusive: "证据不足",
+  not_vulnerable: "非漏洞", blocked: "受阻", not_applicable: "不适用", unassessed: "未评估"
+};
+export const gateStatusType: Record<string, string> = {
+  confirmed: "success", likely: "warning", inconclusive: "info",
+  not_vulnerable: "danger", blocked: "info", not_applicable: "info", unassessed: "info"
+};
+
+export const evidenceClassLabel: Record<string, string> = {
+  raw: "原始证据", analysis: "分析证据"
+};

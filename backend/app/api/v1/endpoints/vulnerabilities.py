@@ -54,9 +54,19 @@ def update_vuln(vuln_id: int, payload: VulnerabilityUpdate, db: Session = Depend
 
 @router.get("/{vuln_id}/evidence")
 def vuln_evidence(vuln_id: int, db: Session = Depends(get_db), _: User = Depends(get_current_user)):
+    from app.api.v1.endpoints.evidence import evidence_to_dict
     evs = list(db.scalars(select(Evidence).where(Evidence.vulnerability_id == vuln_id).order_by(Evidence.id)).all())
-    return [{"id": e.id, "kind": e.kind, "source": e.source, "url": e.url, "parameter": e.parameter,
-             "request_data": e.request_data, "response_data": e.response_data, "captured_at": e.captured_at} for e in evs]
+    return [evidence_to_dict(e) for e in evs]
+
+
+@router.get("/{vuln_id}/reviews")
+def vuln_reviews(vuln_id: int, db: Session = Depends(get_db), _: User = Depends(get_current_user)):
+    from app.models.evidence import EvidenceReview
+    revs = list(db.scalars(select(EvidenceReview).where(EvidenceReview.vulnerability_id == vuln_id).order_by(EvidenceReview.id.desc())).all())
+    return [{"id": r.id, "reviewer": r.reviewer, "decision": r.decision, "reasoning": r.reasoning,
+             "supporting_evidence_ids": r.supporting_evidence_ids, "contradicting_evidence_ids": r.contradicting_evidence_ids,
+             "missing_evidence": r.missing_evidence, "recommendation": r.recommendation,
+             "reviewer_version": r.reviewer_version, "created_at": r.created_at} for r in revs]
 
 
 @router.get("/{vuln_id}/verifications")
