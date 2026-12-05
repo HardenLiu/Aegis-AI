@@ -42,6 +42,7 @@ class OrchestratorAgent(BaseAgent):
         from app.agents.strategy_agent import StrategyAgent
         from app.agents.analysis_agent import AnalysisAgent
         from app.agents.verification_agent import VerificationAgent
+        from app.agents.reviewer_agent import ReviewerAgent
         from app.agents.report_agent import ReportAgent
 
         mapping = {
@@ -49,6 +50,7 @@ class OrchestratorAgent(BaseAgent):
             "strategy-agent": StrategyAgent,
             "analysis-agent": AnalysisAgent,
             "verification-agent": VerificationAgent,
+            "reviewer-agent": ReviewerAgent,
             "report-agent": ReportAgent,
         }
         cls = mapping.get(name)

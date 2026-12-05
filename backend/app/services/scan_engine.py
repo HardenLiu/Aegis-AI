@@ -295,7 +295,9 @@ def _run_agents(db: Session, task: ScanTask, findings: list[dict[str, Any]], mod
             {"name": "报告", "agent": "report-agent", "context": {}},
         ]
         if findings:
-            steps.insert(1, {"name": "验证", "agent": "verification-agent", "context": {"vulnerability_ids": [f["ref"] for f in findings], "recheck": False}})
+            vuln_ids = [f["ref"] for f in findings]
+            steps.insert(1, {"name": "验证", "agent": "verification-agent", "context": {"vulnerability_ids": vuln_ids, "recheck": False}})
+            steps.insert(2, {"name": "独立复核", "agent": "reviewer-agent", "context": {"vulnerability_ids": vuln_ids}})
         return orchestrator.execute({**ctx, "steps": steps})
     except Exception as exc:  # noqa: BLE001
         logger.warning("agent pipeline skipped: %s", exc)

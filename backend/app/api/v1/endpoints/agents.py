@@ -15,6 +15,7 @@ AGENT_CATALOG = [
     {"name": "strategy-agent", "role": "检测策略制定", "description": "选择检测插件与计划"},
     {"name": "analysis-agent", "role": "漏洞分析与误报识别", "description": "漏洞分析"},
     {"name": "verification-agent", "role": "证据复核与置信度判断", "description": "漏洞验证"},
+    {"name": "reviewer-agent", "role": "独立证据复核与误报识别", "description": "独立证据复核"},
     {"name": "report-agent", "role": "报告生成", "description": "报告生成"},
 ]
 
