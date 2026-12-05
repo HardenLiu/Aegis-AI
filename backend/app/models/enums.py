@@ -64,9 +64,56 @@ class VulnStatus:
 class EvidenceKind:
     HTTP_REQUEST = "http_request"
     HTTP_RESPONSE = "http_response"
+    HTTP_EXCHANGE = "http_exchange"
     TOOL_OUTPUT = "tool_output"
     OOB = "oob"
     NOTE = "note"
+    DNS_EVIDENCE = "dns_evidence"
+    TLS_EVIDENCE = "tls_evidence"
+    LOG_EVIDENCE = "log_evidence"
+    SCREENSHOT = "screenshot"
+    FILE_EVIDENCE = "file_evidence"
+    CODE_EVIDENCE = "code_evidence"
+    VALIDATION_EVIDENCE = "validation_evidence"
+    ANALYSIS_EVIDENCE = "analysis_evidence"
+
+
+class EvidenceClass:
+    """原始证据 vs 分析性证据。
+
+    原始证据（raw）来自真实请求/响应/工具输出；分析性证据（analysis）是 AI
+    或规则引擎生成的解释，二者不得混同，AI 文本不能伪装成原始证据。
+    """
+
+    RAW = "raw"
+    ANALYSIS = "analysis"
+
+
+class EvidenceLevel:
+    E0 = "E0"
+    E1 = "E1"
+    E2 = "E2"
+    E3 = "E3"
+    E4 = "E4"
+
+
+class GateStatus:
+    """证据门控的最终判定状态，区别于业务漏洞状态（VulnStatus）。"""
+
+    CONFIRMED = "confirmed"
+    LIKELY = "likely"
+    INCONCLUSIVE = "inconclusive"
+    NOT_VULNERABLE = "not_vulnerable"
+    BLOCKED = "blocked"
+    NOT_APPLICABLE = "not_applicable"
+
+
+class RelationType:
+    """证据与漏洞结论之间的关联类型。"""
+
+    SUPPORTS = "supports"
+    CONTRADICTS = "contradicts"
+    DERIVES_FROM = "derives_from"
 
 
 class AgentRunStatus:

@@ -5,10 +5,13 @@ from typing import Any
 
 from sqlalchemy.orm import Session
 
+from app.evidence.integrity import compute_all_hashes, verify_hashes
 from app.models.enums import EvidenceKind
 from app.models.vulnerability import Evidence
 
 logger = logging.getLogger(__name__)
+
+SCHEMA_VERSION = "1.1"
 
 
 def now_iso() -> str:
@@ -28,7 +31,17 @@ def record_evidence(
     request_data: dict[str, Any] | None = None,
     response_data: dict[str, Any] | None = None,
     raw_data: dict[str, Any] | None = None,
+    observation: dict[str, Any] | None = None,
+    evidence_level: str = "E0",
+    evidence_class: str = "raw",
+    revision: int = 1,
+    supersedes_id: int | None = None,
 ) -> Evidence:
+    request = request_data or {}
+    response = response_data or {}
+    raw = raw_data or {}
+    obs = observation or {}
+    hashes = compute_all_hashes(request, response, raw, obs)
     ev = Evidence(
         vulnerability_id=vulnerability_id,
         scan_task_id=scan_task_id,
@@ -37,15 +50,76 @@ def record_evidence(
         source=source,
         url=url,
         parameter=parameter,
-        request_data=request_data or {},
-        response_data=response_data or {},
-        raw_data=raw_data or {},
+        request_data=request,
+        response_data=response,
+        raw_data=raw,
         captured_at=now_iso(),
+        request_hash=hashes["request_hash"],
+        response_hash=hashes["response_hash"],
+        content_hash=hashes["content_hash"],
+        evidence_level=evidence_level,
+        evidence_class=evidence_class,
+        schema_version=SCHEMA_VERSION,
+        observation=obs,
+        revision=revision,
+        supersedes_id=supersedes_id,
     )
     db.add(ev)
     db.commit()
     db.refresh(ev)
     return ev
+
+
+def record_evidence_revision(
+    db: Session,
+    evidence_id: int,
+    *,
+    request_data: dict[str, Any] | None = None,
+    response_data: dict[str, Any] | None = None,
+    raw_data: dict[str, Any] | None = None,
+    observation: dict[str, Any] | None = None,
+) -> Evidence:
+    """Create a new evidence version instead of overwriting the original.
+
+    Raw evidence is immutable: corrections or supplements produce a new row that
+    references the one it supersedes via ``supersedes_id``, preserving the full
+    history and audit trail.
+    """
+    original = db.get(Evidence, evidence_id)
+    if not original:
+        raise ValueError(f"证据 {evidence_id} 不存在")
+    new = record_evidence(
+        db,
+        vulnerability_id=original.vulnerability_id,
+        scan_task_id=original.scan_task_id,
+        asset_id=original.asset_id,
+        kind=original.kind,
+        source=original.source,
+        url=original.url,
+        parameter=original.parameter,
+        request_data=request_data if request_data is not None else original.request_data,
+        response_data=response_data if response_data is not None else original.response_data,
+        raw_data=raw_data if raw_data is not None else original.raw_data,
+        observation=observation if observation is not None else original.observation,
+        evidence_level=original.evidence_level,
+        evidence_class=original.evidence_class,
+        revision=original.revision + 1,
+        supersedes_id=original.id,
+    )
+    return new
+
+
+def verify_integrity(evidence: Evidence) -> dict[str, bool]:
+    """Recompute the hashes of a stored evidence row and report tampering."""
+    return verify_hashes(
+        evidence.request_data or {},
+        evidence.response_data or {},
+        evidence.raw_data or {},
+        evidence.observation or {},
+        request_hash=evidence.request_hash,
+        response_hash=evidence.response_hash,
+        content_hash=evidence.content_hash,
+    )
 
 
 def record_from_transaction(
