@@ -4,11 +4,15 @@ from sqlalchemy.orm import Session
 
 from app.core.database import get_db
 from app.core.deps import get_current_user
+from app.models.asset import AssetAuthorization
 from app.models.enums import TaskStatus
+from app.models.project import Project
 from app.models.scan import ScanResult, ScanTask
 from app.models.user import User
 from app.models.vulnerability import Vulnerability
-from app.schemas.scan import ScanTaskCreate, ScanTaskOut
+from app.schemas.asset import AssetCreate
+from app.schemas.scan import ScanTaskCreate, ScanTaskOut, classify_target
+from app.services import asset as asset_service
 from app.services import audit, task_manager
 from app.services.scan_engine import _wait_if_paused  # noqa: F401
 
@@ -31,9 +35,47 @@ def list_tasks(project_id: int | None = None, status: str | None = None,
 
 @router.post("", response_model=ScanTaskOut)
 def create_task(payload: ScanTaskCreate, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
-    task = task_manager.create_task(db, project_id=payload.project_id, name=payload.name, mode=payload.mode,
-                                    policy_id=payload.policy_id, target_assets=payload.target_assets, created_by=user.id)
-    audit.log_audit(db, "scan_task.create", "scan_task", task.id, username=user.username, message=f"创建扫描任务 {task.name}")
+    project = db.get(Project, payload.project_id)
+    if not project:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="项目不存在")
+
+    # Typed-in targets become real assets so results and evidence can be
+    # attributed to an asset id, and so the authorization gate applies to them
+    # exactly like manually entered assets.
+    asset_ids = list(payload.target_assets)
+    for raw in payload.targets:
+        asset_type, value = classify_target(raw)
+        asset = asset_service.create_asset(
+            db, payload.project_id,
+            AssetCreate(asset_type=asset_type, value=value, name=value),
+            source="scan_target",
+        )
+        if asset.id not in asset_ids:
+            asset_ids.append(asset.id)
+
+    # Only targets the operator explicitly attested to are authorized; anything
+    # else keeps its existing (or absent) authorization and stays passive-only.
+    auth = payload.authorization
+    if auth.confirmed:
+        for asset_id in asset_ids:
+            if asset_service.authorization_status(db, payload.project_id, asset_id) == "authorized":
+                continue
+            db.add(AssetAuthorization(
+                project_id=payload.project_id, asset_id=asset_id, status="authorized",
+                authorized_by=auth.authorized_by or user.username, authorization_scope=auth.scope,
+                notes=auth.notes,
+            ))
+        db.commit()
+        audit.log_audit(db, "authorization.attest", "project", payload.project_id, username=user.username,
+                        message=f"任务创建时确认 {len(asset_ids)} 个目标的测试授权（{auth.authorized_by or user.username}）")
+
+    task = task_manager.create_task(
+        db, project_id=payload.project_id,
+        name=payload.name.strip() or (f"扫描 {len(asset_ids)} 个目标" if asset_ids else "扫描项目全部资产"),
+        mode=payload.mode, policy_id=payload.policy_id, target_assets=asset_ids, created_by=user.id,
+    )
+    audit.log_audit(db, "scan_task.create", "scan_task", task.id, username=user.username,
+                    message=f"创建扫描任务 {task.name}（{len(asset_ids)} 个目标）")
     return task
 
 
