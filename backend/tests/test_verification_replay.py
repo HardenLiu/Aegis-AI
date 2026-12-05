@@ -10,8 +10,8 @@ from app.verification.engine import (
 )
 
 
-def _make_authorized_asset(db, project_id=1):
-    a = Asset(project_id=project_id, asset_type="url", value="http://x/", name="x", source="manual")
+def _make_authorized_asset(db, project_id=1, value="http://x/"):
+    a = Asset(project_id=project_id, asset_type="url", value=value, name="x", source="manual")
     db.add(a)
     db.commit()
     db.refresh(a)
@@ -41,7 +41,7 @@ def _make_vuln_with_evidence(db, url, *, asset_id=None, raw_data=None):
 
 
 def test_verification_replay_confirms(vuln_server, db_session):
-    asset = _make_authorized_asset(db_session)
+    asset = _make_authorized_asset(db_session, value=f"{vuln_server}/")
     url = f"{vuln_server}/sqli?id=1%27"
     v = _make_vuln_with_evidence(db_session, url, asset_id=asset.id, raw_data={"payload": "'", "param": "id"})
     rec = verify_vulnerability(db_session, v, recheck=True)

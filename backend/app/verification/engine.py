@@ -8,15 +8,18 @@ V1.1 additions:
 - Produce a richer verdict (confirmed/false_positive/likely/inconclusive/blocked/
   unverified) and track the attempt number.
 """
+import ipaddress
 import logging
 from typing import Any
+from urllib.parse import urlparse
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.evidence.engine import record_evidence
 from app.models.ai import OOBEvent
-from app.models.enums import EvidenceClass, EvidenceKind
+from app.models.asset import Asset
+from app.models.enums import AssetType, EvidenceClass, EvidenceKind
 from app.models.vulnerability import Evidence, VerificationRecord, Vulnerability
 from app.scanners.http_client import ScanHttpClient
 
@@ -53,14 +56,57 @@ def _asset_authorized(db: Session, vulnerability: Vulnerability) -> bool:
     return authorization_status(db, vulnerability.project_id, vulnerability.asset_id) == "authorized"
 
 
-def _replay_from_evidence(db: Session, vulnerability: Vulnerability) -> Any | None:
+def _url_in_scope(url: str, asset: Asset) -> bool:
+    """Return True only when ``url`` targets a host inside the authorized asset.
+
+    SSRF guard: the replay URL comes from stored evidence (potentially
+    attacker-influenced) and must be constrained to the asset's authorized
+    value before any active re-request is sent.
+    """
+    try:
+        host = (urlparse(url).hostname or "").lower()
+    except ValueError:
+        return False
+    if not host:
+        return False
+    value = (asset.value or "").strip().lower()
+    atype = asset.asset_type
+    if atype == AssetType.IP:
+        return host == value
+    if atype == AssetType.CIDR:
+        try:
+            return ipaddress.ip_address(host) in ipaddress.ip_network(value, strict=False)
+        except ValueError:
+            return False
+    if atype == AssetType.DOMAIN:
+        return host == value or host.endswith("." + value)
+    if atype == AssetType.URL:
+        try:
+            asset_host = (urlparse(asset.value).hostname or "").lower()
+        except ValueError:
+            asset_host = ""
+        return bool(asset_host) and host == asset_host
+    # SUBDOMAIN / HOST
+    return host == value
+
+
+def _replay_from_evidence(db: Session, vulnerability: Vulnerability, asset: Asset | None) -> tuple[Any | None, str | None]:
+    """Replay the first in-scope request from stored evidence.
+
+    Returns ``(transaction, refusal_reason)``. When an out-of-scope URL is the
+    only candidate, no request is sent and a refusal reason is returned instead.
+    """
     evs = list(
         db.scalars(select(Evidence).where(Evidence.vulnerability_id == vulnerability.id).order_by(Evidence.id)).all()
     )
+    out_of_scope_url = None
     for ev in evs:
         req = ev.request_data or {}
         url = req.get("url")
         if not url:
+            continue
+        if asset is not None and not _url_in_scope(url, asset):
+            out_of_scope_url = out_of_scope_url or url
             continue
         method = (req.get("method") or "GET").upper()
         headers = {k: v for k, v in (req.get("headers") or {}).items() if k.lower() not in ("host", "content-length")}
@@ -68,11 +114,13 @@ def _replay_from_evidence(db: Session, vulnerability: Vulnerability) -> Any | No
         http = ScanHttpClient(timeout=10.0)
         try:
             if method == "GET":
-                return http.get(url, headers=headers)
-            return http.request(method, url, headers=headers, data=body)
+                return http.get(url, headers=headers), None
+            return http.request(method, url, headers=headers, data=body), None
         finally:
             http.close()
-    return None
+    if out_of_scope_url:
+        return None, f"重放目标 {out_of_scope_url} 不在授权资产范围内，已阻止。"
+    return None, None
 
 
 def _record_verification_evidence(db: Session, vulnerability: Vulnerability, tx: Any) -> Evidence:
@@ -171,8 +219,13 @@ def verify_vulnerability(
             method = "authorization-check"
             notes = "目标资产未授权主动验证，已阻止重放请求。"
         else:
-            replay_tx = _replay_from_evidence(db, vulnerability)
-            if replay_tx is None:
+            asset = db.get(Asset, vulnerability.asset_id) if vulnerability.asset_id else None
+            replay_tx, refusal = _replay_from_evidence(db, vulnerability, asset)
+            if refusal:
+                verdict = VERDICT_BLOCKED
+                method = "scope-check"
+                notes = refusal
+            elif replay_tx is None:
                 verdict = VERDICT_INCONCLUSIVE
                 method = "evidence-review"
                 notes = "未找到可重放的请求证据。"
