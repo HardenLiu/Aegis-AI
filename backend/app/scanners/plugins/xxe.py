@@ -37,9 +37,6 @@ class XXEPlugin(BaseVulnerabilityPlugin):
             if matched:
                 findings.append(self._make(tx, payload, matched))
                 break
-            if "xxe" in tx.response_body.lower() or "DOCTYPE" in tx.response_body:
-                findings.append(self._make(tx, payload, "xxe"))
-                break
         return findings
 
     def _make(self, tx, payload, indicator) -> Finding:
