@@ -273,10 +273,11 @@ def _detect(db: Session, task: ScanTask, policy: ScanPolicy | None, mode: str, d
         db.commit()
         db.refresh(v)
         from app.evidence.engine import record_from_finding
-        record_from_finding(db, vulnerability_id=v.id, scan_task_id=task.id, asset_id=getattr(f, "asset_id", None),
+        evidence_rows = record_from_finding(db, vulnerability_id=v.id, scan_task_id=task.id, asset_id=getattr(f, "asset_id", None),
                             source=f.plugin_id, url=f.url, parameter=f.parameter, method=f.method, evidence_items=f.evidence)
         persisted.append({"ref": v.id, "plugin_id": f.plugin_id, "title": f.title, "severity": f.severity,
-                          "confidence": f.confidence, "url": f.url, "parameter": f.parameter})
+                          "confidence": f.confidence, "url": f.url, "parameter": f.parameter,
+                          "evidence_ids": [ev.id for ev in evidence_rows]})
     return persisted
 
 

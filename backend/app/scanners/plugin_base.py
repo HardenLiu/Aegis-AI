@@ -64,6 +64,9 @@ class BaseVulnerabilityPlugin(ABC):
     description: str = ""
     active: bool = False
     min_mode_level: int = MODE_LEVEL["passive"]
+    # V1.1 evidence capability flags.
+    captures_baseline: bool = False
+    provides_indicator: bool = False
 
     def applicable(self, target: Target) -> bool:
         return bool(target.url)

@@ -21,6 +21,7 @@ class XSSPlugin(BaseVulnerabilityPlugin):
     description = "检测反射型跨站脚本（XSS）"
     active = True
     min_mode_level = MODE_LEVEL["balanced"]
+    provides_indicator = True
 
     def run(self, target: Target, ctx: PluginContext, http: ScanHttpClient) -> list[Finding]:
         findings = []
@@ -41,5 +42,5 @@ class XSSPlugin(BaseVulnerabilityPlugin):
             description="用户输入未经过滤直接回显在响应中，存在反射型 XSS。",
             impact="攻击者可窃取 Cookie、会话令牌或执行任意前端代码。",
             remediation="对输出进行上下文相关的 HTML 实体编码，并启用 CSP。",
-            cwe_id=self.cwe_id, evidence=[tx.to_evidence()], raw_data={"param": param, "payload": payload},
+            cwe_id=self.cwe_id, evidence=[tx.to_evidence()], raw_data={"param": param, "payload": payload, "indicator": payload},
         )

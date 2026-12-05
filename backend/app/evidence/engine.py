@@ -174,6 +174,18 @@ def record_from_finding(
 ) -> list[Evidence]:
     created = []
     for item in evidence_items:
+        req = item.get("request", {})
+        resp = item.get("response", {})
+        outcome = item.get("outcome")
+        if not outcome:
+            outcome = "response_received" if resp.get("status_code") is not None else "request_error"
+        observation = {
+            "outcome": outcome,
+            "redirect_chain": item.get("redirect_chain", []),
+            "facts": [f"outcome={outcome}"],
+            "limitations": [] if outcome in ("response_received", "redirect") else [f"未收到完整响应（{outcome}）"],
+        }
+        level = "E2" if outcome in ("response_received", "redirect") else "E1"
         ev = record_evidence(
             db,
             vulnerability_id=vulnerability_id,
@@ -183,9 +195,12 @@ def record_from_finding(
             source=source,
             url=item.get("request", {}).get("url", url),
             parameter=parameter,
-            request_data=item.get("request", {}),
-            response_data=item.get("response", {}),
+            request_data=req,
+            response_data=resp,
             raw_data={"method": method, **{k: v for k, v in item.items() if k not in ("request", "response")}},
+            observation=observation,
+            evidence_level=level,
+            evidence_class=EvidenceClass.RAW,
         )
         created.append(ev)
     return created

@@ -19,6 +19,7 @@ class SSTIPlugin(BaseVulnerabilityPlugin):
     description = "检测服务端模板注入（SSTI）"
     active = True
     min_mode_level = MODE_LEVEL["balanced"]
+    provides_indicator = True
 
     def run(self, target: Target, ctx: PluginContext, http: ScanHttpClient) -> list[Finding]:
         findings = []
@@ -38,5 +39,5 @@ class SSTIPlugin(BaseVulnerabilityPlugin):
             description="模板表达式被服务端求值（7*7 返回 49），存在 SSTI。",
             impact="攻击者可导致远程代码执行或信息泄露。",
             remediation="避免使用用户输入作为模板；使用沙箱模板引擎并禁止危险语法。",
-            cwe_id=self.cwe_id, evidence=[tx.to_evidence()], raw_data={"param": param, "payload": payload},
+            cwe_id=self.cwe_id, evidence=[tx.to_evidence()], raw_data={"param": param, "payload": payload, "indicator": "49"},
         )

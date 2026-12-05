@@ -24,6 +24,7 @@ class PathTraversalPlugin(BaseVulnerabilityPlugin):
     description = "检测目录/路径穿越"
     active = True
     min_mode_level = MODE_LEVEL["balanced"]
+    provides_indicator = True
 
     def run(self, target: Target, ctx: PluginContext, http: ScanHttpClient) -> list[Finding]:
         findings = []
@@ -43,5 +44,5 @@ class PathTraversalPlugin(BaseVulnerabilityPlugin):
             description="通过 ../ 可读取服务器任意文件（如 /etc/passwd）。",
             impact="攻击者可读取敏感文件，甚至覆盖关键文件。",
             remediation="对文件路径进行规范化并限制在允许目录内，使用白名单。",
-            cwe_id=self.cwe_id, evidence=[tx.to_evidence()], raw_data={"param": param, "payload": payload},
+            cwe_id=self.cwe_id, evidence=[tx.to_evidence()], raw_data={"param": param, "payload": payload, "indicator": "root:x:0:0"},
         )
