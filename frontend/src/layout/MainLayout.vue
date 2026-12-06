@@ -9,6 +9,7 @@
         <el-menu-item index="/dashboard"><el-icon><DataAnalysis /></el-icon><span>仪表盘</span></el-menu-item>
         <el-menu-item index="/projects"><el-icon><Folder /></el-icon><span>项目</span></el-menu-item>
         <el-menu-item index="/assets"><el-icon><Monitor /></el-icon><span>资产管理</span></el-menu-item>
+        <el-menu-item index="/attack-surface"><el-icon><Grid /></el-icon><span>攻击面</span></el-menu-item>
         <el-menu-item index="/scan/new"><el-icon><Plus /></el-icon><span>新建扫描</span></el-menu-item>
         <el-menu-item index="/scan-center"><el-icon><Aim /></el-icon><span>扫描中心</span></el-menu-item>
         <el-menu-item index="/vulnerabilities"><el-icon><Warning /></el-icon><span>漏洞中心</span></el-menu-item>

@@ -84,3 +84,48 @@ def verify_now(vuln_id: int, db: Session = Depends(get_db), user: User = Depends
     rec = verify_vulnerability(db, v, recheck=True)
     audit.log_audit(db, "vulnerability.verify", "vulnerability", v.id, username=user.username, message=f"复核漏洞 verdict={rec.verdict}")
     return {"verdict": rec.verdict, "confidence": rec.confidence, "notes": rec.notes}
+
+
+@router.post("/{vuln_id}/reproduction")
+def build_reproduction(vuln_id: int, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    from app.reproduction.builder import build_reproduction_package
+    v = db.get(Vulnerability, vuln_id)
+    if not v:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="漏洞不存在")
+    pkg = build_reproduction_package(db, v)
+    audit.log_audit(db, "reproduction.build", "reproduction_package", pkg.id, username=user.username,
+                    message=f"构建复现包 v{pkg.version} for vuln {vuln_id}")
+    return {"id": pkg.id, "vulnerability_id": pkg.vulnerability_id, "version": pkg.version,
+            "integrity_hash": pkg.integrity_hash, "verification_result": pkg.verification_result}
+
+
+@router.get("/{vuln_id}/reproduction")
+def get_reproduction(vuln_id: int, db: Session = Depends(get_db), _: User = Depends(get_current_user)):
+    from sqlalchemy import select as _sel
+    from app.models.reproduction import ReproductionPackage
+    pkg = db.scalar(_sel(ReproductionPackage).where(ReproductionPackage.vulnerability_id == vuln_id)
+                    .order_by(ReproductionPackage.id.desc()))
+    if not pkg:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="尚无复现包")
+    return {"id": pkg.id, "vulnerability_id": pkg.vulnerability_id, "version": pkg.version,
+            "title": pkg.title, "reproduction_steps": pkg.reproduction_steps,
+            "sanitized_request": pkg.sanitized_request, "sanitized_response": pkg.sanitized_response,
+            "expected_behavior": pkg.expected_behavior, "observed_behavior": pkg.observed_behavior,
+            "validation_criteria": pkg.validation_criteria, "evidence_ids": pkg.evidence_ids,
+            "verification_result": pkg.verification_result, "integrity_hash": pkg.integrity_hash,
+            "limitations": pkg.limitations}
+
+
+@router.get("/{vuln_id}/reproduction/export")
+def export_reproduction(vuln_id: int, fmt: str = Query("markdown", pattern="^(markdown|json)$"),
+                        db: Session = Depends(get_db), _: User = Depends(get_current_user)):
+    from sqlalchemy import select as _sel
+    from app.models.reproduction import ReproductionPackage
+    from app.reproduction.export import render_json, render_markdown
+    pkg = db.scalar(_sel(ReproductionPackage).where(ReproductionPackage.vulnerability_id == vuln_id)
+                    .order_by(ReproductionPackage.id.desc()))
+    if not pkg:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="尚无复现包")
+    if fmt == "json":
+        return render_json(pkg)
+    return {"format": "markdown", "content": render_markdown(pkg)}

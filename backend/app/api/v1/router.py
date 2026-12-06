@@ -3,6 +3,7 @@ from fastapi import APIRouter
 from app.api.v1.endpoints import (
     agents,
     assets,
+    attack_surface,
     audit,
     auth,
     dashboard,
@@ -28,6 +29,7 @@ api_router.include_router(assets.router)
 api_router.include_router(assets.asset_router)
 api_router.include_router(tasks.router)
 api_router.include_router(vulnerabilities.router)
+api_router.include_router(attack_surface.router)
 api_router.include_router(tools.router)
 api_router.include_router(models.router)
 api_router.include_router(agents.router)

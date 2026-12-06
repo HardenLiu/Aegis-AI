@@ -14,6 +14,7 @@ const routes = [
       { path: "scan-center", name: "scan-center", component: () => import("@/views/ScanCenterView.vue"), meta: { title: "扫描中心" } },
       { path: "assets", name: "assets", component: () => import("@/views/AssetsView.vue"), meta: { title: "资产" } },
       { path: "assets/:id", name: "asset-detail", component: () => import("@/views/AssetDetailView.vue"), meta: { title: "资产详情" } },
+      { path: "attack-surface", name: "attack-surface", component: () => import("@/views/AttackSurfaceView.vue"), meta: { title: "攻击面" } },
       { path: "vulnerabilities", name: "vulnerabilities", component: () => import("@/views/VulnerabilitiesView.vue"), meta: { title: "漏洞中心" } },
       { path: "vulnerabilities/:id", name: "vuln-detail", component: () => import("@/views/VulnerabilityDetailView.vue"), meta: { title: "漏洞详情" } },
       { path: "evidence", name: "evidence", component: () => import("@/views/EvidenceView.vue"), meta: { title: "证据中心" } },

@@ -47,7 +47,16 @@ export const vulnApi = {
   evidence: (id: number) => client.get(`/vulnerabilities/${id}/evidence`),
   reviews: (id: number) => client.get(`/vulnerabilities/${id}/reviews`),
   verifications: (id: number) => client.get(`/vulnerabilities/${id}/verifications`),
-  verify: (id: number) => client.post(`/vulnerabilities/${id}/verify`)
+  verify: (id: number) => client.post(`/vulnerabilities/${id}/verify`),
+  buildReproduction: (id: number) => client.post(`/vulnerabilities/${id}/reproduction`),
+  getReproduction: (id: number) => client.get(`/vulnerabilities/${id}/reproduction`),
+  exportReproduction: (id: number, fmt: string) => client.get(`/vulnerabilities/${id}/reproduction/export`, { params: { fmt } })
+};
+
+export const attackSurfaceApi = {
+  list: (params: any) => client.get("/attack-surface", { params }),
+  metrics: (projectId: number) => client.get("/attack-surface/metrics", { params: { project_id: projectId } }),
+  get: (id: number) => client.get(`/attack-surface/${id}`)
 };
 
 export const toolApi = {
@@ -75,6 +84,7 @@ export const reportApi = {
   list: (params: any) => client.get("/reports", { params }),
   create: (data: any) => client.post("/reports", data),
   get: (id: number) => client.get(`/reports/${id}`),
+  export: (id: number, fmt: string) => client.get(`/reports/${id}/export`, { params: { fmt } }),
   remove: (id: number) => client.delete(`/reports/${id}`)
 };
 

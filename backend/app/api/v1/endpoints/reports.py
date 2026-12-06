@@ -8,7 +8,7 @@ from app.models.report import Report
 from app.models.user import User
 from app.schemas.report import ReportCreate, ReportOut
 from app.services import audit
-from app.services.report_service import generate_report
+from app.services.report_service import build_report_export, generate_report
 
 router = APIRouter(prefix="/reports", tags=["报告"])
 
@@ -38,6 +38,15 @@ def get_report(report_id: int, db: Session = Depends(get_db), _: User = Depends(
     if not r:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="报告不存在")
     return r
+
+
+@router.get("/{report_id}/export")
+def export_report(report_id: int, fmt: str = Query("markdown", pattern="^(markdown|html|json)$"),
+                  db: Session = Depends(get_db), _: User = Depends(get_current_user)):
+    r = db.get(Report, report_id)
+    if not r:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="报告不存在")
+    return build_report_export(db, r, fmt)
 
 
 @router.delete("/{report_id}")

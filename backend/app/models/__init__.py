@@ -4,6 +4,9 @@ from app.models.project import Project, ProjectMember
 from app.models.asset import Asset, AssetAuthorization
 from app.models.scan import ScanPolicy, ExecutionPlan, ScanTask, ToolExecution, ScanResult
 from app.models.vulnerability import Vulnerability, Evidence, VerificationRecord
+from app.models.attack_surface import Endpoint
+from app.models.research import ResearchPlan
+from app.models.reproduction import ReproductionPackage
 from app.models.evidence import EvidenceRelation, EvidenceReview
 from app.models.ai import ModelConfig, AIAnalysis, AgentRun, AgentMessage, OOBEvent
 from app.models.report import Report
@@ -29,6 +32,9 @@ __all__ = [
     "Vulnerability",
     "Evidence",
     "VerificationRecord",
+    "Endpoint",
+    "ResearchPlan",
+    "ReproductionPackage",
     "EvidenceRelation",
     "EvidenceReview",
     "ModelConfig",

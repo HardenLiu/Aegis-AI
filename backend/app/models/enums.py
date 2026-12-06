@@ -123,6 +123,29 @@ class AgentRunStatus:
     FAILED = "failed"
 
 
+class EndpointStatus:
+    """攻击面端点探索状态（渐进：发现 -> 探测 -> 参数化 -> 已检测）。"""
+
+    DISCOVERED = "discovered"
+    PROBED = "probed"
+    PARAMETERIZED = "parameterized"
+    DETECTED = "detected"
+
+
+class FindingStatus:
+    """V1.2 用户可见的发现判定，区别于证据门控 GateStatus 与业务状态 VulnStatus。
+
+    由 gate + verification + reviewer 确定性推导，不允许 AI 自行决定。
+    """
+
+    CONFIRMED = "confirmed"
+    LIKELY = "likely"
+    NEEDS_VERIFICATION = "needs_verification"
+    INCONCLUSIVE = "inconclusive"
+    FALSE_POSITIVE = "false_positive"
+    NOT_REPRODUCED = "not_reproduced"
+
+
 SEVERITY_RANK = {
     Severity.INFO: 0,
     Severity.LOW: 1,

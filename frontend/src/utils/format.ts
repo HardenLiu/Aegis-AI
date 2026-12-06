@@ -32,3 +32,16 @@ export const gateStatusType: Record<string, string> = {
 export const evidenceClassLabel: Record<string, string> = {
   raw: "原始证据", analysis: "分析证据"
 };
+
+export const findingStatusLabel: Record<string, string> = {
+  confirmed: "已确认", likely: "疑似", needs_verification: "待验证",
+  inconclusive: "证据不足", false_positive: "误报", not_reproduced: "未复现"
+};
+export const findingStatusType: Record<string, string> = {
+  confirmed: "success", likely: "warning", needs_verification: "warning",
+  inconclusive: "info", false_positive: "danger", not_reproduced: "info"
+};
+
+export const endpointStatusLabel: Record<string, string> = {
+  discovered: "已发现", probed: "已探测", parameterized: "已参数化", detected: "已检测"
+};

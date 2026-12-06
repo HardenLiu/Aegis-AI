@@ -14,6 +14,8 @@
       <el-table-column label="操作" width="160">
         <template #default="{ row }">
           <el-button size="small" @click="view(row)">查看</el-button>
+          <el-button size="small" type="primary" @click="exportReport(row, 'markdown')">导出 MD</el-button>
+          <el-button size="small" @click="exportReport(row, 'json')">JSON</el-button>
           <el-button size="small" type="danger" @click="remove(row)">删除</el-button>
         </template>
       </el-table-column>
@@ -68,6 +70,21 @@ async function submit() {
   load();
 }
 function view(r: any) { viewReport.value = r; viewDialog.value = true; }
+async function exportReport(r: any, fmt: string) {
+  const { data } = await reportApi.export(r.id, fmt);
+  if (fmt === "json") {
+    download(JSON.stringify(data, null, 2), `report-${r.id}.json`, "application/json");
+  } else {
+    download(data.content, `report-${r.id}.md`, "text/markdown");
+  }
+}
+function download(text: string, name: string, type: string) {
+  const blob = new Blob([text], { type });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url; a.download = name; a.click();
+  URL.revokeObjectURL(url);
+}
 async function remove(r: any) {
   await reportApi.remove(r.id);
   ElMessage.success("已删除");
