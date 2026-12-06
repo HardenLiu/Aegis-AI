@@ -3,6 +3,7 @@ from app.scanners.http_client import ScanHttpClient
 from app.scanners.plugin_base import (
     MODE_LEVEL, BaseVulnerabilityPlugin, Finding, PluginContext, Target, register,
 )
+from app.scanners.plugins.common import is_catch_all
 
 SENSITIVE_API_PATHS = ["/api/users", "/api/admin", "/api/config", "/actuator/env", "/actuator/heapdump", "/debug", "/trace"]
 
@@ -20,11 +21,14 @@ class APISecurityPlugin(BaseVulnerabilityPlugin):
 
     def run(self, target: Target, ctx: PluginContext, http: ScanHttpClient) -> list[Finding]:
         findings = []
-        base = target.base_url
+        base = target.origin
+        base_tx = http.get(base)
         for path in SENSITIVE_API_PATHS:
             tx = http.get(base + path)
             ctype = tx.response_headers.get("content-type", "")
             if tx.status_code == 200 and ("json" in ctype or "xml" in ctype or len(tx.response_body) > 50):
+                if is_catch_all(tx, base_tx):
+                    continue
                 findings.append(Finding(
                     plugin_id=self.id, plugin_name=self.name, title=f"敏感 API 端点可访问: {path}",
                     category=self.category, severity=Severity.HIGH, confidence=0.7,

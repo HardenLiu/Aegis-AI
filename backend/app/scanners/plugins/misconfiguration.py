@@ -3,6 +3,7 @@ from app.scanners.http_client import ScanHttpClient
 from app.scanners.plugin_base import (
     MODE_LEVEL, BaseVulnerabilityPlugin, Finding, PluginContext, Target, register,
 )
+from app.scanners.plugins.common import is_catch_all
 
 SECURITY_HEADERS = ["x-frame-options", "x-content-type-options", "strict-transport-security", "content-security-policy", "x-xss-protection", "referrer-policy"]
 SENSITIVE_FILES = [".git/config", ".env", "robots.txt", "server-status", "crossdomain.xml", "backup.zip", "config.php.bak"]
@@ -59,11 +60,16 @@ class MisconfigurationPlugin(BaseVulnerabilityPlugin):
                 remediation="禁用 Web 服务器目录列表功能。",
                 cwe_id="CWE-548", evidence=[tx.to_evidence()],
             ))
-        # Sensitive files
-        base = target.base_url
+        # Sensitive files: probe the origin (not the endpoint path) and require a
+        # distinct response — a catch-all that serves the homepage for every path
+        # must not be reported as a leaked file.
+        base = target.origin
+        base_tx = http.get(base)
         for f in SENSITIVE_FILES:
             ftx = http.get(base + "/" + f)
             if ftx.status_code == 200 and len(ftx.response_body) < 200000:
+                if is_catch_all(ftx, base_tx):
+                    continue
                 findings.append(Finding(
                     plugin_id=self.id, plugin_name=self.name, title=f"敏感文件暴露: /{f}",
                     category=self.category, severity=Severity.HIGH, confidence=0.8,

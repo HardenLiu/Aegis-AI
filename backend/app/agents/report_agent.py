@@ -22,10 +22,13 @@ class ReportAgent(BaseAgent):
             s = f.get("severity", "info")
             by_severity[s] = by_severity.get(s, 0) + 1
 
+        ranked = sorted(findings, key=lambda f: self._sev_rank(f.get("severity", "info")))
         llm_out = self._ask_llm(
             db,
             "你是安全报告撰写专家。基于漏洞列表生成报告摘要，输出 JSON：{\"executive_summary\": 中文摘要, \"key_findings\": [关键发现], \"recommendations\": [总体修复建议]}。",
-            self._to_json({"project_id": project_id, "findings": findings, "by_severity": by_severity}),
+            self._to_json({"project_id": project_id, "findings": ranked[:100],
+                           "total": len(findings), "truncated": len(findings) > 100,
+                           "by_severity": by_severity}),
         )
         return {
             "project_id": project_id,
@@ -37,3 +40,7 @@ class ReportAgent(BaseAgent):
                 "recommendations": ["按风险优先级修复高危漏洞。"],
             },
         }
+
+    @staticmethod
+    def _sev_rank(severity: str) -> int:
+        return {"critical": 0, "high": 1, "medium": 2, "low": 3, "info": 4}.get(severity, 5)

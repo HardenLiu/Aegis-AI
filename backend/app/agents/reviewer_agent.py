@@ -26,6 +26,7 @@ class ReviewerAgent(BaseAgent):
     def _run(self, db: Session, ctx: dict[str, Any]) -> dict[str, Any]:
         vuln_ids = ctx.get("vulnerability_ids", [])
         results: list[dict[str, Any]] = []
+        summaries: list[dict[str, Any]] = []
         for vid in vuln_ids:
             vuln = db.get(Vulnerability, vid)
             if not vuln:
@@ -38,7 +39,21 @@ class ReviewerAgent(BaseAgent):
                 "contradicting": len(review.contradicting_evidence_ids or []),
                 "missing": review.missing_evidence or [],
             })
-        return {"reviewed": len(results), "results": results}
+            summaries.append({
+                "vulnerability_id": vid, "title": vuln.title, "category": vuln.category,
+                "severity": vuln.severity, "decision": review.decision,
+            })
+
+        # One batched second opinion for the whole run. A per-finding LLM call here
+        # made the review stage unbounded (hundreds of sequential calls) when a scan
+        # surfaces many low-severity findings; the deterministic gate already decides,
+        # so the LLM is only a summary opinion.
+        llm_note = self._ask_llm(
+            db,
+            "你是独立安全复核员。基于漏洞列表与确定性复核判定给出简短总体意见，输出 JSON：{\"opinion\": 意见, \"confidence\": 0-1}。",
+            self._to_json({"reviews": summaries[:200], "total": len(summaries)}),
+        )
+        return {"reviewed": len(results), "results": results, "llm_opinion": llm_note or {}}
 
     def _review(self, db: Session, vuln: Vulnerability) -> EvidenceReview:
         analysis = analyze_vulnerability(db, vuln)
@@ -52,17 +67,6 @@ class ReviewerAgent(BaseAgent):
             is_verified=vuln.is_verified,
         )
         reasoning = self._reasoning(analysis, vuln, decision)
-        llm_note = self._ask_llm(
-            db,
-            "你是独立安全复核员。基于漏洞与证据给出简短复核意见，输出 JSON：{\"opinion\": 意见, \"confidence\": 0-1}。",
-            self._to_json({
-                "title": vuln.title, "category": vuln.category, "severity": vuln.severity,
-                "plugin_confidence": vuln.confidence, "evidence_status": vuln.evidence_status,
-                "facts": analysis["facts"], "missing_evidence": analysis["missing_evidence"],
-            }),
-        )
-        if llm_note and llm_note.get("opinion"):
-            reasoning += f"\nLLM 复核意见：{llm_note.get('opinion')}"
 
         review = EvidenceReview(
             vulnerability_id=vuln.id,

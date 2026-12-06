@@ -1,3 +1,5 @@
+from urllib.parse import urlparse
+
 from app.models.enums import Severity
 from app.scanners.http_client import ScanHttpClient
 from app.scanners.plugin_base import (
@@ -25,8 +27,12 @@ class AuthPlugin(BaseVulnerabilityPlugin):
     def run(self, target: Target, ctx: PluginContext, http: ScanHttpClient) -> list[Finding]:
         findings = []
         base_tx = http.get(target.url)
-        # Missing auth on admin-like resources
-        if base_tx.status_code == 200 and any(k in (base_tx.response_body or "").lower() for k in ("admin", "管理", "console", "dashboard")):
+        # Missing auth on admin-like resources. Restrict to admin-like URL paths
+        # rather than any page whose body happens to mention "admin"/"管理", which
+        # turns a normal homepage into a false positive.
+        path = urlparse(target.url).path.lower()
+        admin_path = any(seg in path for seg in ("/admin", "/console", "/dashboard", "/manage", "/backend", "/system"))
+        if base_tx.status_code == 200 and admin_path:
             findings.append(Finding(
                 plugin_id=self.id, plugin_name=self.name, title="疑似未授权访问管理页面",
                 category=self.category, severity=Severity.HIGH, confidence=0.5,
@@ -38,11 +44,14 @@ class AuthPlugin(BaseVulnerabilityPlugin):
             ))
         # Default credentials check on login forms (only in deep/research mode)
         if ctx.mode in ("deep", "research"):
-            for path in LOGIN_PATHS:
-                login_tx = http.get(target.base_url + path)
-                if login_tx.status_code == 200 and "password" in (login_tx.response_body or "").lower():
+            origin = target.origin
+            for login_path in LOGIN_PATHS:
+                login_tx = http.get(origin + login_path)
+                body = (login_tx.response_body or "").lower()
+                has_password_field = 'type="password"' in body or 'name="password"' in body or 'name="passwd"' in body
+                if login_tx.status_code == 200 and has_password_field:
                     findings.append(Finding(
-                        plugin_id=self.id, plugin_name=self.name, title=f"发现登录入口: {path}",
+                        plugin_id=self.id, plugin_name=self.name, title=f"发现登录入口: {login_path}",
                         category=self.category, severity=Severity.INFO, confidence=0.6,
                         url=login_tx.url, method=login_tx.method,
                         description="发现登录入口，需人工检查默认凭据与暴力破解防护。",

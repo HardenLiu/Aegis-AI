@@ -31,12 +31,18 @@ class AnalysisAgent(BaseAgent):
                 "is_duplicate": dup,
                 "risk": self._risk(conf, f.get("severity", "medium")),
             })
+        ranked = sorted(findings, key=lambda f: self._sev_rank(f.get("severity", "info")))
         llm_out = self._ask_llm(
             db,
             "你是漏洞分析专家。分析漏洞列表，输出 JSON：{\"summary\": 总结, \"false_positives\": [疑似误报], \"correlations\": [关联分析]}。",
-            self._to_json({"findings": findings}),
+            self._to_json({"findings": ranked[:100], "total": len(findings),
+                           "truncated": len(findings) > 100}),
         )
         return {"total": len(findings), "analyses": analyses, "ai_analysis": llm_out or {}}
+
+    @staticmethod
+    def _sev_rank(severity: str) -> int:
+        return {"critical": 0, "high": 1, "medium": 2, "low": 3, "info": 4}.get(severity, 5)
 
     def _risk(self, conf: float, severity: str) -> str:
         rank = {"critical": 4, "high": 3, "medium": 2, "low": 1, "info": 0}.get(severity, 0)

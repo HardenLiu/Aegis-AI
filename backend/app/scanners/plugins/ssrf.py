@@ -1,5 +1,3 @@
-import secrets
-
 from app.models.enums import Severity
 from app.scanners.http_client import ScanHttpClient
 from app.scanners.plugin_base import (
@@ -42,22 +40,11 @@ class SSRFPlugin(BaseVulnerabilityPlugin):
                     findings.append(self._make(tx, param, internal, "内部地址请求错误回显",
                         "目标尝试请求内部地址并回显连接错误，疑似 SSRF。", 0.6))
                     break
-        if ctx.oob_callback_url:
-            token = secrets.token_hex(8)
-            for param, value in baseline_params(target.url):
-                cb = f"{ctx.oob_callback_url}/{token}"
-                tx = http.get(replace_param(target.url, param, cb))
-                # OOB event is consumed later by the verification engine.
-                findings.append(Finding(
-                    plugin_id=self.id, plugin_name=self.name, title="SSRF 带外验证（待确认）",
-                    category=self.category, severity=self.severity, confidence=0.3,
-                    url=tx.url, parameter=param, method=tx.method,
-                    description="已向目标注入带外回调地址，等待 OOB 服务器确认。",
-                    impact="攻击者可能访问内网资源或云元数据。",
-                    remediation="对出站请求目标做白名单校验，禁止访问内网地址。",
-                    cwe_id=self.cwe_id, evidence=[tx.to_evidence()],
-                    raw_data={"param": param, "oob_token": token, "callback": cb},
-                ))
+        # OOB callback probing must not fabricate a finding before the callback
+        # is actually observed. A bare "待确认" row for every parameter turns a
+        # catch-all redirect into a stream of false positives. OOB is only
+        # reported when the verification engine later confirms the token; the
+        # plugin itself stays evidence-driven via the echo checks above.
         return findings
 
     def _make(self, tx, param, payload, title, desc, conf) -> Finding:

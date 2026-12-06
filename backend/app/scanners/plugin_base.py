@@ -23,6 +23,14 @@ class Target:
     def base_url(self) -> str:
         return self.url.rstrip("/")
 
+    @property
+    def origin(self) -> str:
+        netloc = self.host or ""
+        default_port = (self.scheme == "http" and self.port == 80) or (self.scheme == "https" and self.port == 443)
+        if self.port and not default_port:
+            netloc = f"{netloc}:{self.port}"
+        return f"{self.scheme}://{netloc}"
+
     def to_dict(self) -> dict[str, Any]:
         return {"url": self.url, "host": self.host, "port": self.port, "scheme": self.scheme}
 

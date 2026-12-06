@@ -144,7 +144,7 @@ def test_reviewer_deterministic_without_llm(db_session):
     assert "LLM 复核意见" not in review.reasoning  # no model configured -> no LLM note
 
 
-def test_reviewer_appends_llm_opinion(db_session, openai_server):
+def test_reviewer_batches_llm_opinion(db_session, openai_server):
     db_session.add(ModelConfig(
         name="reviewer-agent", provider="openai-compatible", base_url=openai_server,
         api_key="test-key", model_name="test-model", enabled=True, is_default=False,
@@ -152,9 +152,11 @@ def test_reviewer_appends_llm_opinion(db_session, openai_server):
     db_session.commit()
     v = _make_vuln(db_session)
     agent = ReviewerAgent(lambda: db_session)
-    review = agent._review(db_session, v)
-    assert review.decision == "confirmed"  # decision remains deterministic
-    assert "LLM 复核意见" in review.reasoning  # real HTTP round-trip appended opinion
+    out = agent._run(db_session, {"vulnerability_ids": [v.id]})
+    assert out["reviewed"] == 1
+    assert out["results"][0]["decision"] == "confirmed"  # decision remains deterministic
+    assert out["llm_opinion"].get("opinion")  # real HTTP round-trip returned batched opinion
+    assert len(_OpenAICompatHandler.requests_seen) == 1  # one LLM call for the whole run
 
 
 def test_reviewer_llm_failure_falls_back(db_session, openai_server):
@@ -166,7 +168,8 @@ def test_reviewer_llm_failure_falls_back(db_session, openai_server):
     db_session.commit()
     v = _make_vuln(db_session)
     agent = ReviewerAgent(lambda: db_session)
-    review = agent._review(db_session, v)
+    out = agent._run(db_session, {"vulnerability_ids": [v.id]})
     # LLM 失败不应翻转确定性结论，也不应抛异常
-    assert review.decision == "confirmed"
-    assert "LLM 复核意见" not in review.reasoning
+    assert out["reviewed"] == 1
+    assert out["results"][0]["decision"] == "confirmed"
+    assert out["llm_opinion"] == {}
