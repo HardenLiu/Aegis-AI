@@ -16,7 +16,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.database import SessionLocal
-from app.models.asset import Asset
+from app.models.asset import Asset, AssetAuthorization
 from app.models.attack_surface import Endpoint
 from app.models.enums import AssetType, EndpointStatus, TaskStatus
 from app.models.scan import ScanPolicy, ScanResult, ScanTask
@@ -480,6 +480,7 @@ def _discover(db: Session, task: ScanTask, assets: list[Asset]) -> list[dict[str
             # scan of a bare domain still produces real HTTP targets.
             for sub in subs:
                 sub_asset = _ensure_asset(db, task.project_id, AssetType.SUBDOMAIN, sub, source="discovery")
+                _inherit_authorization(db, task.project_id, asset, sub_asset)
                 sub_ips = discovery.resolve_dns(sub)
                 if sub_asset and sub_ips:
                     sub_attrs = dict(sub_asset.attributes or {})
@@ -515,6 +516,34 @@ def _ensure_asset(db: Session, project_id: int, asset_type: str, value: str, sou
     db.commit()
     db.refresh(asset)
     return asset
+
+
+def _inherit_authorization(db: Session, project_id: int, parent: Asset, child: Asset | None) -> None:
+    """Propagate an authorized domain's scope to a newly discovered subdomain.
+
+    Authorizing a bare domain (e.g. ``jxnu.edu.cn``) is meant to cover its
+    subdomains too, but discovery creates separate ``Asset`` rows with no
+    ``AssetAuthorization``. Without this, active strategies are skipped on every
+    discovered subdomain and only passive plugins run, which looks like a silent
+    no-op. Inherit the parent's authorization once so active detection applies.
+    """
+    if child is None:
+        return
+    if authorization_status(db, project_id, parent.id) != "authorized":
+        return
+    existing = db.scalar(select(AssetAuthorization).where(
+        AssetAuthorization.project_id == project_id,
+        AssetAuthorization.asset_id == child.id,
+    ))
+    if existing:
+        return
+    db.add(AssetAuthorization(
+        project_id=project_id, asset_id=child.id, status="authorized",
+        authorized_by="discovery-inherited",
+        authorization_scope=f"子域名，继承自 {parent.value}",
+        start_date=utcnow(),
+    ))
+    db.commit()
 
 
 def _save_result(db: Session, task: ScanTask, asset: Asset, result_type: str, target: str, data: dict[str, Any], tool: str) -> None:

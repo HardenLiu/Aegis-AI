@@ -43,6 +43,40 @@ def test_discover_scans_subdomains_when_apex_has_no_a_record(tmp_path, monkeypat
     s.close()
 
 
+def test_discover_inherits_authorization_to_subdomains(tmp_path, monkeypatch):
+    """A discovered subdomain inherits an authorized parent domain's scope so
+    active strategies run on it instead of being silently skipped."""
+    engine = create_engine(f"sqlite:///{tmp_path}/t_inherit.db")
+    Base.metadata.create_all(engine)
+    Session = sessionmaker(bind=engine)
+
+    s = Session()
+    user = User(username="tester", email="t@t.com", hashed_password=hash_password("x"), role="admin")
+    s.add(user); s.commit()
+    project = Project(name="P", code="p2", owner_id=user.id)
+    s.add(project); s.commit()
+    asset = Asset(project_id=project.id, asset_type=AssetType.DOMAIN, value="example.com", name="example.com", source="manual")
+    s.add(asset); s.commit()
+    s.add(AssetAuthorization(project_id=project.id, asset_id=asset.id, status="authorized"))
+    s.commit()
+    task = ScanTask(project_id=project.id, name="t", mode="balanced", target_assets=[asset.id],
+                    created_by=user.id, status=TaskStatus.PENDING)
+    s.add(task); s.commit()
+
+    monkeypatch.setattr(se.discovery, "resolve_dns", lambda h: {"example.com": []}.get(h, []))
+    monkeypatch.setattr(se.discovery, "discover_subdomains", lambda d: ["www.example.com"])
+    monkeypatch.setattr(se.discovery, "scan_ports", lambda h: [])
+
+    se._discover(s, task, [asset])
+
+    sub = s.query(Asset).filter(Asset.asset_type == AssetType.SUBDOMAIN,
+                                Asset.value == "www.example.com").first()
+    assert sub is not None
+    auth = s.query(AssetAuthorization).filter(AssetAuthorization.asset_id == sub.id).first()
+    assert auth is not None and auth.status == "authorized", auth
+    s.close()
+
+
 def test_scan_engine_detects_paramless_endpoint(vuln_server, tmp_path, monkeypatch):
     """A paramless endpoint (bare homepage) must still be scanned and yield
     findings (e.g. missing security headers), not be silently skipped."""
