@@ -306,12 +306,16 @@ def persist_endpoints(
 
 def attack_surface_metrics(db: Session, project_id: int) -> dict[str, Any]:
     total = db.scalar(select(func.count()).select_from(Endpoint).where(Endpoint.project_id == project_id)) or 0
+    # PostgreSQL's `json` type has no `<>` operator, so `params != []` would
+    # raise "operator does not exist: json <> json". Use json_array_length,
+    # which is portable across PostgreSQL and SQLite.
+    has_params = func.json_array_length(Endpoint.params) > 0
     parameterized = db.scalar(select(func.count()).select_from(Endpoint).where(
-        Endpoint.project_id == project_id, Endpoint.params != [])) or 0
+        Endpoint.project_id == project_id, has_params)) or 0
     detected = db.scalar(select(func.count()).select_from(Endpoint).where(
         Endpoint.project_id == project_id, Endpoint.exploration_status == EndpointStatus.DETECTED)) or 0
     total_params = 0
-    for row in db.scalars(select(Endpoint.params).where(Endpoint.project_id == project_id, Endpoint.params != [])).all():
+    for row in db.scalars(select(Endpoint.params).where(Endpoint.project_id == project_id, has_params)).all():
         total_params += len(row or [])
     coverage = (parameterized / total) if total else 0.0
     return {

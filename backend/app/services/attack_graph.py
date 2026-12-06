@@ -26,6 +26,15 @@ def _node_key(node_type: str, ref_id: int | None, label: str) -> tuple[str, int 
     return (node_type, ref_id, label)
 
 
+_LABEL_MAX = 500
+
+
+def _label(text: str) -> str:
+    # graph_nodes.label is VARCHAR(512); endpoint URLs may be up to 1024 chars,
+    # so `"{method} {url}"` can exceed it and PostgreSQL rejects the insert.
+    return text if len(text) <= _LABEL_MAX else text[:_LABEL_MAX - 1] + "…"
+
+
 def build_project_graph(db: Session, project_id: int) -> dict[str, int]:
     """Rebuild the graph for a project. Returns {'nodes': n, 'edges': m}."""
     db.execute(delete(GraphEdge).where(GraphEdge.project_id == project_id))
@@ -55,14 +64,14 @@ def build_project_graph(db: Session, project_id: int) -> dict[str, int]:
     # Asset nodes.
     asset_node: dict[int, GraphNode] = {}
     for a in assets:
-        asset_node[a.id] = node("asset", a.value or a.name or str(a.id), a.id,
+        asset_node[a.id] = node("asset", _label(a.value or a.name or str(a.id)), a.id,
                                 {"asset_type": a.asset_type, "source": a.source})
 
     # Endpoint + parameter nodes, and endpoint -> asset edges.
     endpoint_by_dedup: dict[str, GraphNode] = {}
     param_by_endpoint: dict[tuple[int, str], GraphNode] = {}
     for e in endpoints:
-        en = node("endpoint", f"{e.method} {e.url}", e.id,
+        en = node("endpoint", _label(f"{e.method} {e.url}"), e.id,
                   {"method": e.method, "path": e.path, "exploration_status": e.exploration_status})
         endpoint_by_dedup[e.dedup_key] = en
         if e.asset_id and e.asset_id in asset_node:
@@ -71,13 +80,13 @@ def build_project_graph(db: Session, project_id: int) -> dict[str, int]:
             name = p.get("name") or ""
             if not name:
                 continue
-            pn = node("parameter", name, None, {"location": p.get("location", "")})
+            pn = node("parameter", _label(name), None, {"location": p.get("location", "")})
             edge(en, pn, "exposes_parameter", {})
             param_by_endpoint[(e.id, name)] = pn
 
     # Finding nodes + edges.
     for v in findings:
-        fn = node("finding", v.title, v.id,
+        fn = node("finding", _label(v.title), v.id,
                   {"severity": v.severity, "finding_status": v.finding_status,
                    "confidence": v.confidence, "url": v.url, "parameter": v.parameter})
         dk = endpoint_dedup_key(v.method or "GET", v.url)

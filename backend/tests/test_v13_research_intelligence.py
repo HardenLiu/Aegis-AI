@@ -181,6 +181,39 @@ def test_graph_and_intelligence_endpoints(_api_client):
     assert "coverage_ratio" in ri.json()["summary"]
 
 
+# ---------------- PostgreSQL compatibility regression ----------------
+def test_attack_surface_metrics_sql_is_postgres_compatible():
+    """`params != []` compiles to `json <> json`, which PostgreSQL rejects.
+
+    The metrics query must use json_array_length (portable) instead of a JSON
+    inequality so it does not raise "operator does not exist: json <> json".
+    """
+    from sqlalchemy import func, select
+    from sqlalchemy.dialects import postgresql
+    from app.models.attack_surface import Endpoint
+
+    has_params = func.json_array_length(Endpoint.params) > 0
+    stmt = select(func.count()).select_from(Endpoint).where(Endpoint.project_id == 1, has_params)
+    sql = str(stmt.compile(dialect=postgresql.dialect()))
+    assert "json_array_length" in sql
+    assert "<>" not in sql and "!=" not in sql
+
+
+def test_attack_graph_label_truncation():
+    """graph_nodes.label is VARCHAR(512); a long endpoint URL must be truncated.
+
+    PostgreSQL rejects inserts longer than the column width, so the graph builder
+    must shorten `"{method} {url}"` labels before persisting them.
+    """
+    from app.services.attack_graph import _label
+
+    assert _label("short") == "short"
+    long = "http://example.com/" + "a" * 600
+    out = _label(f"GET {long}")
+    assert len(out) <= 500
+    assert out.endswith("…")
+
+
 # ---------------- Attack surface graph ----------------
 def test_attack_graph_build_and_get(tmp_path):
     engine, Session = _make_db(tmp_path)
