@@ -11,6 +11,7 @@ from app.api.v1.endpoints import (
     knowledge,
     models,
     oob,
+    policies,
     projects,
     reports,
     settings,
@@ -32,6 +33,7 @@ api_router.include_router(vulnerabilities.router)
 api_router.include_router(attack_surface.router)
 api_router.include_router(tools.router)
 api_router.include_router(models.router)
+api_router.include_router(policies.router)
 api_router.include_router(agents.router)
 api_router.include_router(reports.router)
 api_router.include_router(knowledge.router)

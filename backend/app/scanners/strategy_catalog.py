@@ -333,15 +333,17 @@ def select_strategies(
     endpoint_params: list[dict[str, Any]] | None = None,
     has_oob: bool = False,
     allow_destructive: bool = False,
+    max_risk_level: str = "critical",
 ) -> list[DetectionStrategy]:
     """Select applicable strategies for an endpoint given mode + authorization + context.
 
     Ordering: highest risk first (within a mode level), then category grouping.
+    Strategies whose risk level exceeds ``max_risk_level`` (risk gate) are dropped.
     """
     level = MODE_LEVEL.get(mode, 1)
     endpoint_params = endpoint_params or []
-    param_names = {p.get("name") for p in endpoint_params if p.get("name")}
     risk_rank = {"high": 3, "medium": 2, "low": 1}
+    ceiling = risk_rank.get(max_risk_level, 4)
 
     selected: list[DetectionStrategy] = []
     for s in STRATEGIES:
@@ -349,11 +351,10 @@ def select_strategies(
             continue
         if s.authorization_required and not authorized:
             continue
+        if risk_rank.get(s.risk_level, 1) > ceiling:
+            continue
         if s.id == "file-upload" and not allow_destructive:
             continue
-        if s.id == "ssrf-oob" and not has_oob:
-            # Still allow SSRF strategy but plugin will fall back to echo analysis.
-            pass
         selected.append(s)
     selected.sort(key=lambda s: (-risk_rank.get(s.risk_level, 0), s.category))
     return selected

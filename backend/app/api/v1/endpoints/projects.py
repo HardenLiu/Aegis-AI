@@ -45,3 +45,11 @@ def update_project(project_id: int, payload: ProjectUpdate, db: Session = Depend
 def get_stats(project_id: int, db: Session = Depends(get_db), _: User = Depends(get_current_user)):
     project_service.get_project_or_404(db, project_id)
     return project_service.project_stats(db, project_id)
+
+
+@router.get("/{project_id}/research-intelligence")
+def research_intelligence(project_id: int, mode: str = Query("deep"),
+                          db: Session = Depends(get_db), _: User = Depends(get_current_user)):
+    from app.services.research_intelligence import compute_intelligence
+    project_service.get_project_or_404(db, project_id)
+    return compute_intelligence(db, project_id, mode=mode)

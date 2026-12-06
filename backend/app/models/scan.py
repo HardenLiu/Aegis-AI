@@ -19,6 +19,10 @@ class ScanPolicy(Base, TimestampMixin):
     timeout_seconds: Mapped[int] = mapped_column(Integer, default=300, nullable=False)
     allow_destructive: Mapped[bool] = mapped_column(default=False, nullable=False)
     stop_on_critical: Mapped[bool] = mapped_column(default=False, nullable=False)
+    # V1.3 probe governance: authorization scope, exclusion rules, budget, risk gates.
+    exclusions: Mapped[Any] = mapped_column(JSON, default=list, nullable=False)
+    budget: Mapped[Any] = mapped_column(JSON, default=dict, nullable=False)
+    risk_gate: Mapped[Any] = mapped_column(JSON, default=dict, nullable=False)
     description: Mapped[str] = mapped_column(Text, default="", nullable=False)
 
 

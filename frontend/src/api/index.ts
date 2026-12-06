@@ -13,7 +13,8 @@ export const projectApi = {
   create: (data: any) => client.post("/projects", data),
   get: (id: number) => client.get(`/projects/${id}`),
   update: (id: number, data: any) => client.patch(`/projects/${id}`, data),
-  stats: (id: number) => client.get(`/projects/${id}/stats`)
+  stats: (id: number) => client.get(`/projects/${id}/stats`),
+  researchIntelligence: (id: number, mode = "deep") => client.get(`/projects/${id}/research-intelligence`, { params: { mode } })
 };
 
 export const assetApi = {
@@ -56,7 +57,9 @@ export const vulnApi = {
 export const attackSurfaceApi = {
   list: (params: any) => client.get("/attack-surface", { params }),
   metrics: (projectId: number) => client.get("/attack-surface/metrics", { params: { project_id: projectId } }),
-  get: (id: number) => client.get(`/attack-surface/${id}`)
+  get: (id: number) => client.get(`/attack-surface/${id}`),
+  graph: (projectId: number) => client.get("/attack-surface/graph", { params: { project_id: projectId } }),
+  buildGraph: (projectId: number) => client.post("/attack-surface/graph/build", null, { params: { project_id: projectId } })
 };
 
 export const toolApi = {
@@ -108,6 +111,12 @@ export const auditApi = {
 export const settingsApi = {
   get: () => client.get("/settings"),
   set: (key: string, value: string) => client.post("/settings", null, { params: { key, value } })
+};
+
+export const policyApi = {
+  list: (params: any) => client.get("/scan-policies", { params }),
+  create: (data: any) => client.post("/scan-policies", data),
+  update: (id: number, data: any) => client.patch(`/scan-policies/${id}`, data)
 };
 
 export const dashboardApi = {

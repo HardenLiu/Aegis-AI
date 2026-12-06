@@ -76,11 +76,12 @@ def _update_progress(db: Session, task: ScanTask, progress: float, stage: str) -
 
 
 def _budget_for_mode(mode: str, policy: ScanPolicy | None) -> PlannerBudget:
-    max_rounds = {"passive": 1, "balanced": 2, "deep": 3, "research": 5}.get(mode, 1)
+    default_rounds = {"passive": 1, "balanced": 2, "deep": 3, "research": 5}.get(mode, 1)
+    budget_cfg = dict(policy.budget or {}) if policy else {}
     return PlannerBudget(
-        max_rounds=max_rounds,
-        time_budget_seconds=(policy.timeout_seconds if policy else 3600),
-        request_budget=None,
+        max_rounds=int(budget_cfg.get("max_rounds", default_rounds)),
+        time_budget_seconds=int(budget_cfg.get("time_seconds", policy.timeout_seconds if policy else 3600)),
+        request_budget=int(budget_cfg["max_requests"]) if budget_cfg.get("max_requests") else None,
         rate_limit_rps=(policy.rate_limit_rps if policy else 5.0),
     )
 
@@ -149,6 +150,9 @@ def run_scan(scan_task_id: int) -> dict[str, Any]:
         _update_progress(db, task, 96, "report")
         report_id = _generate_report(db, task)
 
+        # ---------------- Stage 6: Attack surface graph ----------------
+        graph_counts = _build_graph(db, task.project_id)
+
         vuln_count = db.query(Vulnerability).filter(Vulnerability.scan_task_id == task.id).count()
         metrics = _endpoint_metrics(db, task.project_id)
         task.summary = {
@@ -157,6 +161,7 @@ def run_scan(scan_task_id: int) -> dict[str, Any]:
             "vulnerabilities": vuln_count,
             "report_id": report_id,
             "analysis": analysis,
+            "graph": graph_counts,
         }
         task.status = TaskStatus.COMPLETED
         task.progress = 100.0
@@ -268,21 +273,30 @@ def _detect_endpoint(db: Session, task: ScanTask, policy: ScanPolicy | None, mod
     if not ep.get("in_scope", True):
         return []
 
+    url = ep["url"]
+    # V1.3 probe governance: exclusion rules gate active probing before strategy selection.
+    from app.services.probe_governance import is_excluded
+    excluded, excl_reason = is_excluded(url, (policy.exclusions if policy else None) or [])
+    if excluded:
+        logger.info("skip excluded endpoint %s: %s", url, excl_reason)
+        return []
+
     policy_conf = {
         "max_concurrency": policy.max_concurrency if policy else 10,
         "rate_limit_rps": policy.rate_limit_rps if policy else 5.0,
         "timeout_seconds": policy.timeout_seconds if policy else 300,
         "allow_destructive": policy.allow_destructive if policy else False,
     }
+    risk_gate = dict(policy.risk_gate or {}) if policy else {}
     from app.core.config import settings
     oob_url = settings.OOB_CALLBACK_BASE_URL
 
     strategies = select_strategies(mode, authorized, endpoint_params=ep.get("params"),
-                                   has_oob=bool(oob_url), allow_destructive=policy_conf["allow_destructive"])
+                                   has_oob=bool(oob_url), allow_destructive=policy_conf["allow_destructive"],
+                                   max_risk_level=risk_gate.get("max_risk_level", "critical"))
     plugin_ids = strategy_plugin_ids(strategies)
     strategy_by_category = {s.category: s for s in strategies}
 
-    url = ep["url"]
     parsed = urlparse(url)
     target = Target(
         url=url,
@@ -294,6 +308,7 @@ def _detect_endpoint(db: Session, task: ScanTask, policy: ScanPolicy | None, mod
     ctx = PluginContext(mode=mode, policy=policy_conf, oob_callback_url=oob_url)
     http = ScanHttpClient(timeout=min(policy_conf["timeout_seconds"], 15.0))
     findings: list[Finding] = []
+    plugin_outcomes: dict[str, tuple[str, int]] = {}
     try:
         for plugin_id in plugin_ids:
             plugin_cls = get_plugin(plugin_id)
@@ -303,6 +318,7 @@ def _detect_endpoint(db: Session, task: ScanTask, policy: ScanPolicy | None, mod
                 continue
             plugin = plugin_cls()
             if not plugin.applicable(target):
+                plugin_outcomes[plugin_id] = ("skipped", 0)
                 continue
             try:
                 result = plugin.run(target, ctx, http)
@@ -316,10 +332,15 @@ def _detect_endpoint(db: Session, task: ScanTask, policy: ScanPolicy | None, mod
                             "validation_criteria": strat.validation_criteria,
                         })
                 findings.extend(result)
+                plugin_outcomes[plugin_id] = ("finding" if result else "clean", len(result))
             except Exception as exc:  # noqa: BLE001
                 logger.warning("plugin %s failed on %s: %s", plugin_cls.id, url, exc)
+                plugin_outcomes[plugin_id] = ("error", 0)
     finally:
         http.close()
+
+    # V1.3 Research Intelligence: record endpoint × plugin coverage.
+    _record_coverage(db, task, ep.get("id"), plugin_outcomes)
 
     _mark_endpoint_detected(db, ep.get("id"))
 
@@ -352,6 +373,32 @@ def _mark_endpoint_detected(db: Session, endpoint_id: int | None) -> None:
     if ep and ep.exploration_status != EndpointStatus.DETECTED:
         ep.exploration_status = EndpointStatus.DETECTED
         db.commit()
+
+
+def _record_coverage(db: Session, task: ScanTask, endpoint_id: int | None,
+                     outcomes: dict[str, tuple[str, int]]) -> None:
+    from app.services.research_intelligence import record_coverage
+
+    for plugin_id, (outcome, count) in outcomes.items():
+        try:
+            record_coverage(
+                db, project_id=task.project_id, scan_task_id=task.id, endpoint_id=endpoint_id,
+                plugin_id=plugin_id, status="skipped" if outcome == "skipped" else "tested",
+                outcome=outcome, finding_count=count,
+                result_summary={"mode": task.mode},
+            )
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("coverage record failed for %s/%s: %s", endpoint_id, plugin_id, exc)
+
+
+def _build_graph(db: Session, project_id: int) -> dict[str, int]:
+    from app.services.attack_graph import build_project_graph
+
+    try:
+        return build_project_graph(db, project_id)
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("graph build failed for project %s: %s", project_id, exc)
+        return {"nodes": 0, "edges": 0}
 
 
 def _explore_attack_surface(db: Session, task: ScanTask, discovered: list[dict[str, Any]], mode: str) -> list[dict[str, Any]]:

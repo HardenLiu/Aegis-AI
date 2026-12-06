@@ -42,6 +42,25 @@ def endpoint_metrics(project_id: int | None = None, db: Session = Depends(get_db
     return attack_surface_metrics(db, project_id)
 
 
+@router.get("/graph")
+def get_graph(project_id: int, db: Session = Depends(get_db), _: User = Depends(get_current_user)):
+    from app.models.graph import GraphNode
+    from app.services.attack_graph import build_project_graph, get_graph as _get_graph
+    if db.scalar(select(func.count()).select_from(GraphNode).where(GraphNode.project_id == project_id)) == 0:
+        build_project_graph(db, project_id)
+    return _get_graph(db, project_id)
+
+
+@router.post("/graph/build")
+def build_graph(project_id: int, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    from app.services.attack_graph import build_project_graph
+    counts = build_project_graph(db, project_id)
+    from app.services import audit
+    audit.log_audit(db, "attack_surface.graph_build", "project", project_id, username=user.username,
+                    message=f"重建攻击面图 nodes={counts['nodes']} edges={counts['edges']}")
+    return counts
+
+
 @router.get("/{endpoint_id}")
 def get_endpoint(endpoint_id: int, db: Session = Depends(get_db), _: User = Depends(get_current_user)):
     e = db.get(Endpoint, endpoint_id)

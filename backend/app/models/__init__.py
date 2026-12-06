@@ -5,8 +5,9 @@ from app.models.asset import Asset, AssetAuthorization
 from app.models.scan import ScanPolicy, ExecutionPlan, ScanTask, ToolExecution, ScanResult
 from app.models.vulnerability import Vulnerability, Evidence, VerificationRecord
 from app.models.attack_surface import Endpoint
-from app.models.research import ResearchPlan
+from app.models.research import ResearchPlan, ResearchCoverage
 from app.models.reproduction import ReproductionPackage
+from app.models.graph import GraphNode, GraphEdge
 from app.models.evidence import EvidenceRelation, EvidenceReview
 from app.models.ai import ModelConfig, AIAnalysis, AgentRun, AgentMessage, OOBEvent
 from app.models.report import Report
@@ -34,7 +35,10 @@ __all__ = [
     "VerificationRecord",
     "Endpoint",
     "ResearchPlan",
+    "ResearchCoverage",
     "ReproductionPackage",
+    "GraphNode",
+    "GraphEdge",
     "EvidenceRelation",
     "EvidenceReview",
     "ModelConfig",
