@@ -68,7 +68,7 @@ services:
     ports:
       - "127.0.0.1:${ZAP_HOST_PORT:-8090}:8080"
     healthcheck:
-      test: ["CMD-SHELL", "curl --silent --fail http://localhost:8080/JSON/core/view/version/ >/dev/null"]
+      test: ["CMD-SHELL", "curl --silent --fail 'http://localhost:8080/JSON/core/view/version/?apikey=${ZAP_API_KEY:-aegis-local-zap-key}' >/dev/null"]
       interval: 10s
       timeout: 5s
       retries: 20
