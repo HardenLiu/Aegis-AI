@@ -113,15 +113,17 @@ def plan_next_round(state: dict[str, Any], round_no: int, budget: PlannerBudget)
         planned.stop_reasons.append(f"已达最大轮数（{budget.max_rounds}）")
         return planned
 
-    # Gap 1: in-scope, parameterized endpoints not yet detected.
-    for ep in endpoints:
-        if not ep.get("in_scope", True):
-            continue
-        if ep.get("exploration_status") == EndpointStatus.DETECTED:
-            continue
-        if ep.get("params"):
-            planned.tasks.append(PlannedTask(kind="detect", endpoint_id=ep["id"],
-                                             reason=f"端点 {ep['url']} 有参数且未检测"))
+    # Gap 1: in-scope endpoints not yet detected. Parameterized endpoints are
+    # scheduled first; paramless endpoints are still detected so that paramless
+    # plugins (exposed services, misconfiguration, known CVE) and common-parameter
+    # probing (baseline_params) can run. A bare homepage must not be skipped.
+    pending = [ep for ep in endpoints
+               if ep.get("in_scope", True) and ep.get("exploration_status") != EndpointStatus.DETECTED]
+    pending.sort(key=lambda ep: 0 if ep.get("params") else 1)
+    for ep in pending:
+        reason = (f"端点 {ep['url']} 有参数且未检测" if ep.get("params")
+                  else f"端点 {ep['url']} 无参数且未检测")
+        planned.tasks.append(PlannedTask(kind="detect", endpoint_id=ep["id"], reason=reason))
 
     # Gap 2: findings still needing verification (unverified, not confirmed/FP).
     for f in findings:

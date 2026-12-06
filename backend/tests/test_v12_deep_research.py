@@ -111,6 +111,17 @@ def test_planner_plans_detect_and_verify():
     assert not planned.stop
 
 
+def test_planner_schedules_paramless_endpoints():
+    """Paramless endpoints (e.g. a bare homepage) must still be detected."""
+    state = _state()
+    state["endpoints"].append(
+        {"id": 12, "url": "http://e/home", "method": "GET", "params": [],
+         "source": "crawl", "exploration_status": "discovered", "in_scope": True, "asset_id": 1})
+    planned = plan_next_round(state, 1, PlannerBudget(max_rounds=3))
+    detect_ids = [t.endpoint_id for t in planned.tasks if t.kind == "detect"]
+    assert 12 in detect_ids
+
+
 def test_planner_stops_on_convergence():
     state = _state()
     for ep in state["endpoints"]:
