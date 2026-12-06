@@ -444,6 +444,24 @@ def _endpoint_metrics(db: Session, project_id: int) -> dict[str, Any]:
         return {}
 
 
+def _scan_host_http(db: Session, task: ScanTask, asset: Asset, host: str,
+                    discovered: list[dict[str, Any]], ip: str | None = None) -> list[int]:
+    """Port-scan a host and detect HTTP(S) services on open ports.
+
+    ``host`` is used to build service URLs (preserving the hostname for correct
+    SNI/vhost behaviour); ``ip`` is the address actually scanned (defaults to
+    ``host`` when it is already an IP).
+    """
+    scan_target = ip or host
+    ports = discovery.scan_ports(scan_target)
+    for port in ports:
+        svc = discovery.detect_http_service(host, port)
+        if svc:
+            _save_result(db, task, asset, "http-service", host, svc, "discovery")
+            discovered.append({"id": asset.id, "type": "http", "url": svc["url"], "service": svc})
+    return ports
+
+
 def _discover(db: Session, task: ScanTask, assets: list[Asset]) -> list[dict[str, Any]]:
     discovered: list[dict[str, Any]] = []
     for asset in assets:
@@ -453,25 +471,26 @@ def _discover(db: Session, task: ScanTask, assets: list[Asset]) -> list[dict[str
             if ips:
                 attrs["ips"] = ips
             subs = discovery.discover_subdomains(asset.value) if asset.asset_type == AssetType.DOMAIN else []
-            for sub in subs:
-                _ensure_asset(db, task.project_id, AssetType.SUBDOMAIN, sub, source="discovery")
             discovered.append({"id": asset.id, "value": asset.value, "type": asset.asset_type, "ips": ips, "subdomains": subs})
             for ip in ips:
-                ports = discovery.scan_ports(ip)
+                ports = _scan_host_http(db, task, asset, ip, discovered)
                 attrs.setdefault("open_ports", {})[ip] = ports
-                for port in ports:
-                    svc = discovery.detect_http_service(ip, port)
-                    if svc:
-                        _save_result(db, task, asset, "http-service", ip, svc, "discovery")
-                        discovered.append({"id": asset.id, "type": "http", "url": svc["url"], "service": svc})
+            # The apex domain often has no A/AAAA record while its subdomains
+            # do (e.g. `jxnu.edu.cn` vs `www.jxnu.edu.cn`); scan those too so a
+            # scan of a bare domain still produces real HTTP targets.
+            for sub in subs:
+                sub_asset = _ensure_asset(db, task.project_id, AssetType.SUBDOMAIN, sub, source="discovery")
+                sub_ips = discovery.resolve_dns(sub)
+                if sub_asset and sub_ips:
+                    sub_attrs = dict(sub_asset.attributes or {})
+                    sub_attrs["ips"] = sub_ips
+                    sub_asset.attributes = sub_attrs
+                    db.commit()
+                for ip in sub_ips:
+                    _scan_host_http(db, task, sub_asset or asset, sub, discovered, ip=ip)
         elif asset.asset_type in (AssetType.IP, AssetType.HOST):
-            ports = discovery.scan_ports(asset.value)
+            ports = _scan_host_http(db, task, asset, asset.value, discovered)
             attrs["open_ports"] = ports
-            for port in ports:
-                svc = discovery.detect_http_service(asset.value, port)
-                if svc:
-                    _save_result(db, task, asset, "http-service", asset.value, svc, "discovery")
-                    discovered.append({"id": asset.id, "type": "http", "url": svc["url"], "service": svc})
         elif asset.asset_type == AssetType.URL:
             svc = discovery.detect_http_service_from_url(asset.value)
             if svc:
@@ -480,6 +499,7 @@ def _discover(db: Session, task: ScanTask, assets: list[Asset]) -> list[dict[str
         asset.attributes = attrs
         asset.last_seen = utcnow()
         db.commit()
+    logger.info("discovery produced %s HTTP target(s)", sum(1 for d in discovered if d.get("type") == "http"))
     return discovered
 
 

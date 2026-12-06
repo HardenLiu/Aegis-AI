@@ -12,6 +12,37 @@ from app.models.vulnerability import Vulnerability
 from app.services import scan_engine as se
 
 
+def test_discover_scans_subdomains_when_apex_has_no_a_record(tmp_path, monkeypatch):
+    """A bare domain often has no A/AAAA record (e.g. jxnu.edu.cn) while its
+    subdomains do; discovery must still produce HTTP targets from subdomains."""
+    engine = create_engine(f"sqlite:///{tmp_path}/t.db")
+    Base.metadata.create_all(engine)
+    Session = sessionmaker(bind=engine)
+
+    s = Session()
+    user = User(username="tester", email="t@t.com", hashed_password=hash_password("x"), role="admin")
+    s.add(user); s.commit()
+    project = Project(name="P", code="p1", owner_id=user.id)
+    s.add(project); s.commit()
+    asset = Asset(project_id=project.id, asset_type=AssetType.DOMAIN, value="example.com", name="example.com", source="manual")
+    s.add(asset); s.commit()
+    task = ScanTask(project_id=project.id, name="t", mode="balanced", target_assets=[asset.id],
+                    created_by=user.id, status=TaskStatus.PENDING)
+    s.add(task); s.commit()
+
+    resolved = {"example.com": [], "www.example.com": ["1.2.3.4"]}
+    monkeypatch.setattr(se.discovery, "resolve_dns", lambda h: resolved.get(h, []))
+    monkeypatch.setattr(se.discovery, "discover_subdomains", lambda d: ["www.example.com"])
+    monkeypatch.setattr(se.discovery, "scan_ports", lambda h: [80] if h == "1.2.3.4" else [])
+    monkeypatch.setattr(se.discovery, "detect_http_service",
+                        lambda h, p: {"url": f"http://{h}:{p}", "status_code": 200, "title": "x"})
+
+    discovered = se._discover(s, task, [asset])
+    http_urls = [d["url"] for d in discovered if d.get("type") == "http"]
+    assert "http://www.example.com:80" in http_urls, discovered
+    s.close()
+
+
 def test_scan_engine_full_pipeline(vuln_server, tmp_path, monkeypatch):
     engine = create_engine(f"sqlite:///{tmp_path}/test.db")
     Base.metadata.create_all(engine)
