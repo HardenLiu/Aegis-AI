@@ -31,10 +31,14 @@ def resolve_model(db: Session, model_key: str | None = None) -> ModelConfig | No
 
 
 def llm_from_model(mc: ModelConfig | None) -> LLMClient | None:
+    # Agent calls must fail fast so a slow/unreachable model endpoint cannot
+    # stall a scan for minutes (LLM_TIMEOUT_SECONDS x LLM_MAX_RETRIES). A single
+    # 30s attempt is plenty for the JSON summaries these agents emit.
     if mc and mc.api_key:
-        return LLMClient(base_url=mc.base_url, api_key=mc.api_key, model=mc.model_name)
+        return LLMClient(base_url=mc.base_url, api_key=mc.api_key, model=mc.model_name,
+                         timeout=30, max_retries=0)
     if settings.OPENAI_API_KEY:
-        return LLMClient()
+        return LLMClient(timeout=30, max_retries=0)
     return None
 
 

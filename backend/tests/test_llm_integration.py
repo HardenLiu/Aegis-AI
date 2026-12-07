@@ -106,6 +106,15 @@ def test_llm_retry_on_5xx(openai_server):
     assert len(_OpenAICompatHandler.requests_seen) == 3
 
 
+def test_llm_max_retries_zero_is_single_attempt(openai_server):
+    """max_retries=0 must mean a single attempt (fail-fast for scan agents)."""
+    _OpenAICompatHandler.responses = [(500, {"error": "boom"})]
+    client = LLMClient(base_url=openai_server, api_key="test-key", model="test-model", max_retries=0)
+    with pytest.raises(LLMError):
+        client.complete([{"role": "user", "content": "hi"}])
+    assert len(_OpenAICompatHandler.requests_seen) == 1
+
+
 # --- 错误处理 ---
 def test_llm_missing_api_key_raises():
     with pytest.raises(LLMError):

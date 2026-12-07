@@ -5,7 +5,6 @@ import time
 from typing import Any, Optional
 
 import httpx
-from tenacity import retry, stop_after_attempt, wait_exponential, retry_if_exception_type
 
 from app.core.config import settings
 
@@ -63,13 +62,28 @@ class LLMClient:
     def _headers(self) -> dict[str, str]:
         return {"Authorization": f"Bearer {self.api_key}", "Content-Type": "application/json"}
 
-    @retry(
-        stop=stop_after_attempt(settings.LLM_MAX_RETRIES),
-        wait=wait_exponential(multiplier=1, min=1, max=10),
-        retry=retry_if_exception_type(LLMError),
-        reraise=True,
-    )
     def complete(
+        self,
+        messages: list[dict[str, str]],
+        temperature: float = 0.2,
+        max_tokens: int | None = None,
+        response_format: dict[str, Any] | None = None,
+        **kwargs: Any,
+    ) -> LLMResult:
+        attempts = self.max_retries + 1
+        last_exc: LLMError | None = None
+        for attempt in range(attempts):
+            try:
+                return self._complete_once(messages, temperature, max_tokens, response_format, **kwargs)
+            except LLMError as exc:
+                last_exc = exc
+                logger.warning("LLM call attempt %d/%d failed: %s", attempt + 1, attempts, exc)
+                if attempt < attempts - 1:
+                    time.sleep(min(2 ** attempt, 10))
+        assert last_exc is not None
+        raise last_exc
+
+    def _complete_once(
         self,
         messages: list[dict[str, str]],
         temperature: float = 0.2,
